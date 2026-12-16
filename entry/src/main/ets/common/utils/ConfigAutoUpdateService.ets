@@ -224,7 +224,6 @@ export class ConfigAutoUpdateService {
             if (this.context) {
               await Xb_NotificationUtils.publishTextNotification(
                 (this.context as common.UIAbilityContext),
-                Number(profile.id),
                 {
                   title: "ClashBox",
                   text: `${Xb_GetResourceString($r('app.string.Configuration'),
@@ -232,7 +231,8 @@ export class ConfigAutoUpdateService {
                     this.context)}`
                 },
                 notificationManager.SlotType.SERVICE_INFORMATION,
-                { abilityName: 'EntryAbility' }
+                { abilityName: 'EntryAbility' },
+                Number(profile.id)
               )
             }
 
@@ -245,18 +245,19 @@ export class ConfigAutoUpdateService {
           }
         } catch (error) {
           hilog.error(0xFF00, "ConfigAutoUpdateService", error);
+          const err = error as BusinessError;
 
           // 推送通知消息 - 失败
           if (this.context) {
             await Xb_NotificationUtils.publishTextNotification(
               (this.context as common.UIAbilityContext),
-              Number(profile.id),
               {
                 title: "ClashBox",
-                text: error
+                text: err.message ?? ''
               },
               notificationManager.SlotType.SERVICE_INFORMATION,
-              { abilityName: 'EntryAbility' }
+              { abilityName: 'EntryAbility' },
+              Number(profile.id)
             )
           }
         }
