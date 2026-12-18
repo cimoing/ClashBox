@@ -2,17 +2,22 @@ import { hiAppEvent } from '@kit.PerformanceAnalysisKit';
 import {  window } from '@kit.ArkUI';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
-import { JSON } from '@kit.ArkTS';
 import { systemShare } from '@kit.ShareKit'
-import { uniformTypeDescriptor } from '@kit.ArkData'
+import { uniformTypeDescriptor as utd } from '@kit.ArkData'
+import { fileIo as fs, fileUri } from '@kit.CoreFileKit'
 import { promptAction } from '@kit.ArkUI'
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { UIConfig } from '../../entryability/AppState';
 import { context } from '../Common/Common';
 import { Xb_HandleMail } from 'xb_components/src/main/ets/utils/JumpTo';
-
-
-const crashData: Array<hiAppEvent.AppEventGroup> | undefined = AppStorage.get<Array<hiAppEvent.AppEventGroup>>('crashEvent')
+import {
+  crashExceptionMessage,
+  crashExceptionName,
+  crashStackText,
+  crashTypeText,
+  formatCrashEvent,
+  storedCrashLogText
+} from '../../common/utils/CrashLogUtil';
 
 @Component
 export struct CrashPage {
@@ -26,6 +31,8 @@ export struct CrashPage {
 
   aboutToAppear(): void {
     this.isEnableIndexForegroundBlur = true
+    const crashData: Array<hiAppEvent.AppEventGroup> | undefined =
+      AppStorage.get<Array<hiAppEvent.AppEventGroup>>('crashEvent')
     if (crashData && Array.isArray(crashData) && crashData.length > 0) {
       // eventGroup赋值为第一个数据
       this.eventGroup = crashData[0]
@@ -117,22 +124,24 @@ export struct SwiperPage {
             Item({ type: '设备型号', message: this.marketName })
             Item({ type: '系统版本', message: this.displayVersion })
             Item({ type: '内部版本', message: this.osFullName })
-            Item({ type: '应用版本', message: this.eventInfo.params['bundle_version'] })
+            Item({ type: '应用版本', message: `${this.eventInfo.params['bundle_version'] ?? ''}` })
+            Item({ type: '进程名', message: `${this.eventInfo.params['process_name'] ?? ''}` })
+            Item({ type: '进程ID', message: `${this.eventInfo.params['pid'] ?? ''}` })
           }
         }.listItemStyles()
 
         ListItem(){
           Column({space: 5}){
-            Item({ type: '崩溃类型', message: this.eventInfo.params['crash_type'] })
-            Item({ type: '错误名称', message: this.eventInfo.params['exception'].name })
-            Item({ type: '错误信息', message: this.eventInfo.params['exception'].message })
+            Item({ type: '崩溃类型', message: crashTypeText(this.eventInfo) })
+            Item({ type: '错误名称', message: crashExceptionName(this.eventInfo) })
+            Item({ type: '错误信息', message: crashExceptionMessage(this.eventInfo) })
           }
         }.listItemStyles()
 
         ListItem(){
           Column({space: 5}){
             Item({ type: '详细信息' })
-            Item1({ message: this.eventInfo.params['exception'].stack })
+            Item1({ message: crashStackText(this.eventInfo) })
           }
         }.listItemStyles()
 
@@ -143,7 +152,7 @@ export struct SwiperPage {
               .textAlign(TextAlign.Start)
               .visibility(this.show?Visibility.None:Visibility.Visible)
               .animation({duration: 300, curve: Curve.Ease})
-            Text(JSON.stringify(this.eventInfo.params))
+            Text(this.fullLogText())
               .size({width:'100%'})
               .textAlign(TextAlign.Start)
               .copyOption(CopyOptions.LocalDevice)
@@ -188,20 +197,22 @@ export struct SwiperPage {
     })
   }
 
+  fullLogText(): string {
+    const stored: string = storedCrashLogText()
+    if (stored.length > 0) {
+      return stored
+    }
+    return formatCrashEvent(this.eventInfo, true)
+  }
+
   getLogContent() {
     this.shareLogContent = `
     设备型号: ${this.marketName}(${this.deviceType})
     系统版本: ${this.displayVersion}
     内部版本: ${this.osFullName}
-    应用版本: ${this.eventInfo.params['bundle_version']}
+    应用版本: ${this.eventInfo.params['bundle_version'] ?? ''}
 
-    崩溃类型： ${this.eventInfo.params['crash_type']}
-    错误名称： ${this.eventInfo.params['exception'].name}
-    错误信息： ${this.eventInfo.params['exception'].message}
-
-    详细信息： ${this.eventInfo.params['exception'].stack}
-
-    完整日志： ${JSON.stringify(this.eventInfo.params)}`
+    ${this.fullLogText()}`
   }
 
   aboutToAppear(): void {
@@ -252,25 +263,30 @@ function listItemStyles() {
  */
 function shareLog(content: string) {
   try {
-    // 1. 构建分享数据
+    // 详细崩溃日志可能超过分享 IPC 上限，改为写文件后按 URI 分享
+    const filePath = context.filesDir + '/crash/share_crash_log.txt'
+    const crashDir = context.filesDir + '/crash'
+    if (!fs.accessSync(crashDir, fs.AccessModeType.EXIST)) {
+      fs.mkdirSync(crashDir)
+    }
+    const file = fs.openSync(filePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
+    fs.writeSync(file.fd, content)
+    fs.closeSync(file.fd)
+    const uri = fileUri.getUriFromPath(filePath)
+    const utdTypeId = utd.getUniformDataTypeByFilenameExtension('.txt', utd.UniformDataType.FILE)
     const shareData = new systemShare.SharedData({
-      utd: uniformTypeDescriptor.UniformDataType.PLAIN_TEXT, // 指定分享的数据类型
+      utd: utdTypeId,
       title: '崩溃日志',
-      content: content
+      uri: uri,
+      description: '崩溃日志'
     })
-    // 2. 构建分享控制器(显示分享面板，注册分享关闭事件)
     const shareController = new systemShare.ShareController(shareData)
-    // 显示分享面板
     shareController.show(context, {
-      // 绑定组件ID
       anchor: 'shareLog',
       previewMode: systemShare.SharePreviewMode.DETAIL,
       selectionMode: systemShare.SelectionMode.SINGLE,
-
     })
-    // 监听分享关闭事件
     shareController.on('dismiss', () => {
-
     })
   } catch {
     promptAction.showToast({ message: '当前设备不支持分享' })

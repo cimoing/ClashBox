@@ -31,6 +31,7 @@ import BackupRestoreUtil from '../common/utils/BackupRestoreUtil';
 import ConfigAutoUpdateService from '../common/utils/ConfigAutoUpdateService';
 import BuildProfile from 'BuildProfile';
 import { accessControlRdb } from '../common/datasources/AccessControlRdb';
+import { recordCrashEvents } from '../common/utils/CrashLogUtil';
 
 
 export default class EntryAbility extends UIAbility {
@@ -111,8 +112,9 @@ export default class EntryAbility extends UIAbility {
           }
         ],
         onReceive: (domain: string, appEventGroups: Array<hiAppEvent.AppEventGroup>) => {
-          AppStorage.setOrCreate('crash', true)
+          recordCrashEvents(this.context, appEventGroups)
           AppStorage.setOrCreate('crashEvent', appEventGroups)
+          AppStorage.setOrCreate('crash', true)
         }
       })
     } catch (error) {
