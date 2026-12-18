@@ -45,30 +45,57 @@ func startIpcProxy(path string) {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			// Accept 失败时 conn 通常为 nil；继续 handleConnection 会直接空指针崩溃
 			log.Println("ipc_go Accept err:", err)
+			continue
 		}
 		go handleConnection(conn)
 	}
 }
+
 func handleConnection(conn net.Conn) {
-	defer conn.Close()
+	defer func() {
+		if r := recover(); r != nil {
+			log.Println("ipc_go handleConnection panic:", r)
+		}
+	}()
+	if conn == nil {
+		return
+	}
 
 	buffer := make([]byte, 10240)
 
 	n, err := conn.Read(buffer)
 	if err != nil {
 		log.Println("ipc_go", err)
+		_ = conn.Close()
 		return
 	}
 	request := RpcRequest{}
 	err = json.Unmarshal(buffer[:n], &request)
 	if err != nil {
 		log.Println("ipc_go error", err)
+		_ = conn.Close()
 		return
 	}
+
+	// StartClash / SetLogObserver 会持续向同一连接写回数据，连接必须保持打开；
+	// 其余一次性 RPC 在响应后关闭，避免切网重连风暴下服务端 fd 堆积。
+	keepAlive := request.Method == StartClash || request.Method == SetLogObserver
+	if !keepAlive {
+		defer conn.Close()
+	} else {
+		// 客户端断开时回收服务端连接，避免 protect / 日志订阅泄漏
+		go func() {
+			buf := make([]byte, 1)
+			_, _ = conn.Read(buf)
+			_ = conn.Close()
+		}()
+	}
+
 	handleRemoteRequest(request, func(rr RpcResult) {
 		res, _ := json.Marshal(rr)
-		conn.Write([]byte(string(res) + "EOF"))
+		_, _ = conn.Write([]byte(string(res) + "EOF"))
 	})
 }
 
@@ -165,7 +192,9 @@ func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
 		ret.Result = HandleRequestList()
 		fn(ret)
 	case ClearRequestList:
+		requestListMu.Lock()
 		reqeustList = []statistic.Tracker{}
+		requestListMu.Unlock()
 		fn(ret)
 	case CloseConnection:
 		str, _ := request.Params[0].(string)
@@ -319,12 +348,12 @@ func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
 		ret.Result = ""
 		fn(ret)
 	case HealthCheckBatch:
-	  paramsString, _ := request.Params[0].(string)
-	  handleAsyncTestDelayBatch(paramsString, func(value string) {
-	   ret.Result = value
-	   fn(ret)
-	  })
-	 case GetVersion:
+		paramsString, _ := request.Params[0].(string)
+		handleAsyncTestDelayBatch(paramsString, func(value string) {
+			ret.Result = value
+			fn(ret)
+		})
+	case GetVersion:
 		ver := constant.Version
 		if ver == "" {
 			ver = "Mihomo-release-v1.19.27"
@@ -470,6 +499,8 @@ func limitErrorBody(data []byte) string {
 }
 
 func HandleRequestList() string {
+	requestListMu.Lock()
+	defer requestListMu.Unlock()
 	json, _ := json.Marshal(reqeustList)
 	return string(json)
 }

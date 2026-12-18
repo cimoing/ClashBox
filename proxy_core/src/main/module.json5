@@ -3,7 +3,8 @@
     "name": "proxy_core",
     "type": "har",
     "requestPermissions": [
-      {"name":"ohos.permission.GET_IP_MAC_INFO"}
+      {"name":"ohos.permission.GET_IP_MAC_INFO"},
+      {"name":"ohos.permission.GET_NETWORK_INFO"}
     ],
     "deviceTypes": [
       "default",

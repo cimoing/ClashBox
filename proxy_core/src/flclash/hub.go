@@ -40,9 +40,11 @@ var (
 	externalProviders  = map[string]cp.Provider{}
 	logSubscriber      observable.Subscription[log.Event]
 	logStop            chan struct{}
+	logMu              sync.Mutex
 	currentConfig      *config.Config
 	healthCheckMu      sync.Mutex
 	healthCheckRunning bool
+	requestListMu      sync.Mutex
 )
 
 func handleInitClash(homeDirStr string) bool {
@@ -242,77 +244,77 @@ func handleAsyncTestDelay(paramsString string, fn func(string)) {
 		data, _ := json.Marshal(delayData)
 		fn(string(data))
 		return false, nil
-		})
-		 }
+	})
+}
 
-		 func handleAsyncTestDelayBatch(paramsString string, fn func(string)) {
-		  var params = &TestDelayBatchParams{}
-		  err := json.Unmarshal([]byte(paramsString), params)
-		  if err != nil || len(params.ProxyNames) == 0 {
-		   fn("[]")
-		   return
-		  }
+func handleAsyncTestDelayBatch(paramsString string, fn func(string)) {
+	var params = &TestDelayBatchParams{}
+	err := json.Unmarshal([]byte(paramsString), params)
+	if err != nil || len(params.ProxyNames) == 0 {
+		fn("[]")
+		return
+	}
 
-		  expectedStatus, err := utils.NewUnsignedRanges[uint16]("")
-		  if err != nil {
-		   fn("[]")
-		   return
-		  }
+	expectedStatus, err := utils.NewUnsignedRanges[uint16]("")
+	if err != nil {
+		fn("[]")
+		return
+	}
 
-		  testURL := constant.DefaultTestURL
-		  if params.TestURL != "" {
-		   testURL = params.TestURL
-		  }
+	testURL := constant.DefaultTestURL
+	if params.TestURL != "" {
+		testURL = params.TestURL
+	}
 
-		  proxies := tunnel.ProxiesWithProviders()
-		  var mu sync.Mutex
-		  results := make([]Delay, 0, len(params.ProxyNames))
-		  sem := make(chan struct{}, 50)
-		  var wg sync.WaitGroup
+	proxies := tunnel.ProxiesWithProviders()
+	var mu sync.Mutex
+	results := make([]Delay, 0, len(params.ProxyNames))
+	sem := make(chan struct{}, 50)
+	var wg sync.WaitGroup
 
-		  for _, proxyName := range params.ProxyNames {
-		   proxy := proxies[proxyName]
-		   if proxy == nil {
-		    mu.Lock()
-		    results = append(results, Delay{Name: proxyName, Value: -1})
-		    mu.Unlock()
-		    continue
-		   }
+	for _, proxyName := range params.ProxyNames {
+		proxy := proxies[proxyName]
+		if proxy == nil {
+			mu.Lock()
+			results = append(results, Delay{Name: proxyName, Value: -1})
+			mu.Unlock()
+			continue
+		}
 
-		   sem <- struct{}{}
-		   wg.Add(1)
-		   go func(name string, p constant.Proxy) {
-		    defer func() {
-		     <-sem
-		     wg.Done()
-		    }()
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(name string, p constant.Proxy) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
 
-		    ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(params.Timeout))
-		    defer cancel()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(params.Timeout))
+			defer cancel()
 
-		    d := Delay{Name: name}
-		    delay, err := p.URLTest(ctx, testURL, expectedStatus)
-		    if err != nil || delay == 0 {
-		     d.Value = -1
-		    } else {
-		     d.Value = int32(delay)
-		    }
+			d := Delay{Name: name}
+			delay, err := p.URLTest(ctx, testURL, expectedStatus)
+			if err != nil || delay == 0 {
+				d.Value = -1
+			} else {
+				d.Value = int32(delay)
+			}
 
-		    mu.Lock()
-		    results = append(results, d)
-		    mu.Unlock()
-		   }(proxyName, proxy)
-		  }
+			mu.Lock()
+			results = append(results, d)
+			mu.Unlock()
+		}(proxyName, proxy)
+	}
 
-		  // 不阻塞 IPC handler，后台等待所有测试完成再回调
-		  go func() {
-		   wg.Wait()
-		   data, _ := json.Marshal(results)
-		   fn(string(data))
-		  }()
-		 }
+	// 不阻塞 IPC handler，后台等待所有测试完成再回调
+	go func() {
+		wg.Wait()
+		data, _ := json.Marshal(results)
+		fn(string(data))
+	}()
+}
 
-		 func handleHealthCheckAll() {
+func handleHealthCheckAll() {
 	healthCheckMu.Lock()
 	if healthCheckRunning {
 		healthCheckMu.Unlock()
@@ -594,6 +596,7 @@ func handleSideLoadExternalProvider(providerName string, data []byte, fn func(va
 }
 
 func handleStartLog(fn func(value string)) {
+	logMu.Lock()
 	// 通知旧的 goroutine 退出，防止泄漏
 	if logStop != nil {
 		close(logStop)
@@ -605,12 +608,15 @@ func handleStartLog(fn func(value string)) {
 	}
 	logSubscriber = log.Subscribe()
 	logStop = make(chan struct{})
+	stopCh := logStop
+	sub := logSubscriber
+	logMu.Unlock()
 	go func() {
 		for {
 			select {
-			case <-logStop:
+			case <-stopCh:
 				return
-			case logData, ok := <-logSubscriber:
+			case logData, ok := <-sub:
 				if !ok {
 					return
 				}
@@ -635,6 +641,8 @@ type LogInfo struct {
 }
 
 func handleStopLog() {
+	logMu.Lock()
+	defer logMu.Unlock()
 	if logStop != nil {
 		close(logStop)
 		logStop = nil
@@ -664,6 +672,7 @@ func handleGetMemory(fn func(value string)) {
 }
 
 var reqeustList = []statistic.Tracker{}
+
 const maxRequestList = 1000
 
 func init() {
@@ -682,12 +691,14 @@ func init() {
 		})
 	}
 	statistic.DefaultRequestNotify = func(c statistic.Tracker) {
+		requestListMu.Lock()
 		reqeustList = append(reqeustList, c)
 		if len(reqeustList) > maxRequestList {
 			// 超过上限，丢弃最旧的 1/4 记录，防止无限增长
 			drop := len(reqeustList) / 4
 			reqeustList = reqeustList[drop:]
 		}
+		requestListMu.Unlock()
 		sendMessage(Message{
 			Type: RequestMessage,
 			Data: c,

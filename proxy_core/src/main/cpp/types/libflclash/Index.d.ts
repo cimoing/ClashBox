@@ -30,3 +30,4 @@ export const startListener: () => void
 export const stopListener: () => void
 export const stopLog: () => void;
 export const startIpc: (path) => void;
+export const updateDns: (dnsList: string) => void;

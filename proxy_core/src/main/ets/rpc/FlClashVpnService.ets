@@ -20,7 +20,8 @@ import {
   getRequestList,
   clearRequestList,
   startListener,
-  stopListener
+  stopListener,
+  updateDns
 } from 'libflclash.so';
 import { Address, AddressWithPrefix, CommonVpnService, cidrToRoute, VpnConfig } from './CommonVpnService';
 import { JSON, util } from '@kit.ArkTS';
@@ -30,6 +31,7 @@ import { ConnectionInfo, LogInfo, Proxy, Provider, ProxyGroup, ProxyMode, ProxyT
 import { getHome, getProfilePath } from '../appPath';
 import { ClashConfig, Tun, UpdateConfigParams } from '../models/ClashConfig';
 import { readFile, readFileUri, readText } from '../fileUtils';
+import { NetworkChangeMonitor } from './NetworkChangeMonitor';
 
 export interface AccessControl {
   mode: string
@@ -60,6 +62,9 @@ export class FlClashVpnService extends CommonVpnService {
   protectSocketPath: string = ""
   private clashSocket: socket.LocalSocket | undefined
   private textDecoder: util.TextDecoder = new util.TextDecoder()
+  private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
+  /** 切网宽限期：此期间 UI 看门狗不应因瞬时 RPC 失败整段重启 VPN */
+  networkChangeGraceUntil: number = 0
 
   override async onRemoteMessageRequest(client: socket.LocalSocketConnection, message: socket.LocalSocketMessageInfo): Promise<void> {
     let request = JSON.parse(this.textDecoder.decodeToString(new Uint8Array(message.message))) as RpcRequest
@@ -187,12 +192,45 @@ export class FlClashVpnService extends CommonVpnService {
       tunFd = await super.getTunFd(config)
       if (tunFd > -1) {
         this.startClash(tunFd)
+        this.startNetworkMonitor()
       }
       return tunFd > -1;
     } catch (error) {
       console.error("ClashVPN  error ", error)
       return false
     }
+  }
+
+  private startNetworkMonitor(): void {
+    this.networkMonitor.start(async () => {
+      await this.onNetworkChanged()
+    })
+  }
+
+  /**
+   * 切网交接：丢弃绑在旧网卡上的会话，刷新系统 DNS。
+   * 不在此处销毁/重建 VPN 连接，避免与 UI 看门狗叠加成启停竞态。
+   */
+  private async onNetworkChanged(): Promise<void> {
+    this.networkChangeGraceUntil = Date.now() + 5000
+    console.info('ClashVPN network changed, refreshing DNS and connections')
+    try {
+      closeConnections()
+    } catch (e) {
+      console.warn(`ClashVPN closeConnections on net change failed: ${(e as Error).message}`)
+    }
+    try {
+      const dnsList = await NetworkChangeMonitor.readSystemDnsList()
+      if (dnsList.length > 0) {
+        updateDns(dnsList)
+      }
+    } catch (e) {
+      console.warn(`ClashVPN updateDns on net change failed: ${(e as Error).message}`)
+    }
+  }
+
+  isInNetworkChangeGrace(): boolean {
+    return Date.now() < this.networkChangeGraceUntil
   }
 
   startClash(tunFd: number) {
@@ -244,6 +282,7 @@ export class FlClashVpnService extends CommonVpnService {
   stopVpn() {
     if (this.isStopped) return
     this.isStopped = true
+    this.networkMonitor.stop()
     this.clashSocket?.off('message')
     this.clashSocket?.close()
     this.clashSocket = undefined
