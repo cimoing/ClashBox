@@ -408,12 +408,58 @@ export class ClashViewModel {
     }
     EventHub.sendEvent(EventKey.FetchProxyGroup, null)
   }
+  /** 防止看门狗/多路 Connection refused 叠加重启 */
+  private restartVpnInFlight: boolean = false
+  private lastRestartVpnAt: number = 0
+  private readonly restartVpnCooldownMs: number = 12000
+
+  isRestartingVpn(): boolean {
+    return this.restartVpnInFlight
+  }
+
   async ReStartVpn(){
-    if(this.vpnStarted){
-      await this.loadConfig(false, 'ReStartVpn')
+    if (!this.vpnStarted) {
+      return
+    }
+    const now = Date.now()
+    if (this.restartVpnInFlight) {
+      console.warn('ReStartVpn skipped: already in flight')
+      return
+    }
+    if (now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
+      console.warn(`ReStartVpn skipped: cooldown ${this.restartVpnCooldownMs}ms`)
+      return
+    }
+    this.restartVpnInFlight = true
+    this.lastRestartVpnAt = now
+    try {
+      const sockReady = await this.socketProxy.isSocketReady()
+      if (sockReady) {
+        await this.loadConfig(false, 'ReStartVpn')
+      } else {
+        // sock 文件可能仍在但无人 listen：先别打 loadConfig，避免连接风暴
+        console.warn('ReStartVpn: clash_go.sock 不可用，跳过 loadConfig，先恢复隧道')
+      }
       await this.loadVpnOptions()
-      await this.socketProxy.stopClash()
+      try {
+        await this.socketProxy.stopClash()
+      } catch (e) {
+        console.warn(`ReStartVpn stopClash: ${(e as Error).message}`)
+      }
       await this.socketProxy.startClash()
+      if (!sockReady) {
+        for (let i = 0; i < 10; i++) {
+          if (await this.socketProxy.isSocketReady()) {
+            break
+          }
+          await sleep(300)
+        }
+        await this.loadConfig(false, 'ReStartVpn-afterSock')
+      }
+      this.socketProxy.clearIpcRefusedCooldown()
+      this.socketProxy.active = true
+    } finally {
+      this.restartVpnInFlight = false
     }
   }
   vpnStarted = false

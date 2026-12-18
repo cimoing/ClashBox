@@ -52,35 +52,31 @@ export class SocketProxyService implements IClashManager {
     })
   }
 
-  /** 切网时刷新内核网卡/DNS，并关闭旧会话，进入看门狗宽限期 */
+  /**
+   * 切网：只进入看门狗宽限期，并尽量刷新网卡邻居表。
+   * DNS / closeConnections 由 VPN 扩展进程内 FlClashVpnService 经 NAPI 直接处理，
+   * 避免 UI↔内核双通道重复 RPC（sock 抖动时更容易打满连接重试）。
+   */
   private async onNetworkChanged(): Promise<void> {
     this.networkChangeGraceUntil = Date.now() + 5000
     this.consecutiveConnectFailures = 0
     // 切网瞬间 RPC 可能失败，但进程通常仍活着；保持 active 以免误重启
     this.active = true
-    console.info('SocketProxyService network changed, refreshing interfaces/DNS')
+    console.info('SocketProxyService network changed, enter grace (DNS/conn refresh on VPN side)')
     try {
       await this.setNetIpMacInfo()
     } catch (e) {
       console.warn(`SocketProxyService setNetIpMacInfo on net change: ${(e as Error).message}`)
     }
-    try {
-      const dnsList = await NetworkChangeMonitor.readSystemDnsList()
-      if (dnsList.length > 0) {
-        await this.setSystemDns(dnsList)
-      }
-    } catch (e) {
-      console.warn(`SocketProxyService setSystemDns on net change: ${(e as Error).message}`)
-    }
-    try {
-      await this.clearConnections()
-    } catch (e) {
-      console.warn(`SocketProxyService clearConnections on net change: ${(e as Error).message}`)
-    }
   }
 
   isInNetworkChangeGrace(): boolean {
     return Date.now() < this.networkChangeGraceUntil
+  }
+
+  /** 恢复流程结束后清掉僵死 sock 快速失败窗口，允许重新探测 */
+  clearIpcRefusedCooldown(): void {
+    resetIpcRefusedCooldown()
   }
 
   /** 检测 connection refused 类错误并触发全局自愈回调 */
@@ -476,12 +472,28 @@ export class SocketProxyService implements IClashManager {
   }
 }
 
+/** 僵死 sock（文件在、无人 listen）时的快速失败窗口，合并多路 RPC 的重试风暴 */
+let ipcRefusedUntil = 0
+const IPC_REFUSED_COOLDOWN_MS = 2000
+/** 同时进行的 LocalSocket connect 上限，避免 EAWorkers 打满 */
+let connectInFlight = 0
+const MAX_CONNECT_IN_FLIGHT = 2
+
+function markIpcRefused(): void {
+  ipcRefusedUntil = Date.now() + IPC_REFUSED_COOLDOWN_MS
+}
+
+function resetIpcRefusedCooldown(): void {
+  ipcRefusedUntil = 0
+}
+
+function isIpcRefusedCooldown(): boolean {
+  return Date.now() < ipcRefusedUntil
+}
+
 /**
- * 带重试的 socket 连接，解决启动时 socket 文件已存在但服务端尚未 listen 的竞态问题
- * @param client  LocalSocket 实例
- * @param socketPath  Unix socket 路径
- * @param retries  最大重试次数
- * @param delayMs  每次重试间隔（毫秒）
+ * 带重试的 socket 连接，解决启动时 socket 文件已存在但服务端尚未 listen 的竞态问题。
+ * 一旦判定 Connection refused，进入短冷却：后续调用快速失败，不再各自重试 3 次。
  */
 async function tryConnect(
   client: socket.LocalSocket,
@@ -489,25 +501,46 @@ async function tryConnect(
   retries: number,
   delayMs: number
 ): Promise<void> {
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      await new Promise<void>((resolve, reject) => {
-        client.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
-          resolve();
-        }).catch((e: Error) => {
-          reject(e);
+  if (isIpcRefusedCooldown()) {
+    throw new Error('Connection refused')
+  }
+  while (connectInFlight >= MAX_CONNECT_IN_FLIGHT) {
+    if (isIpcRefusedCooldown()) {
+      throw new Error('Connection refused')
+    }
+    await new Promise<void>((r: Function) => { setTimeout(r, 40); })
+  }
+  connectInFlight++
+  try {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      if (isIpcRefusedCooldown()) {
+        throw new Error('Connection refused')
+      }
+      try {
+        await new Promise<void>((resolve, reject) => {
+          client.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
+            resolve();
+          }).catch((e: Error) => {
+            reject(e);
+          });
         });
-      });
-      return; // 连接成功
-    } catch (e) {
-      const errMsg = (e as Error).message;
-      if (attempt < retries && errMsg === "Connection refused") {
-        console.warn(`tryConnect 第 ${attempt} 次连接被拒，${delayMs}ms 后重试 (path=${socketPath})`);
-        await new Promise<void>((r: Function) => { setTimeout(r, delayMs); });
-      } else {
-        throw e as Error; // 最后一次或非 Connection refused 错误，直接抛出
+        resetIpcRefusedCooldown()
+        return
+      } catch (e) {
+        const errMsg = (e as Error).message;
+        if (errMsg === 'Connection refused') {
+          if (attempt < retries) {
+            console.warn(`tryConnect 第 ${attempt} 次连接被拒，${delayMs}ms 后重试 (path=${socketPath})`);
+            await new Promise<void>((r: Function) => { setTimeout(r, delayMs); });
+            continue
+          }
+          markIpcRefused()
+        }
+        throw e as Error
       }
     }
+  } finally {
+    connectInFlight--
   }
 }
 

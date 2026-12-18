@@ -63,8 +63,6 @@ export class FlClashVpnService extends CommonVpnService {
   private clashSocket: socket.LocalSocket | undefined
   private textDecoder: util.TextDecoder = new util.TextDecoder()
   private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
-  /** 切网宽限期：此期间 UI 看门狗不应因瞬时 RPC 失败整段重启 VPN */
-  networkChangeGraceUntil: number = 0
 
   override async onRemoteMessageRequest(client: socket.LocalSocketConnection, message: socket.LocalSocketMessageInfo): Promise<void> {
     let request = JSON.parse(this.textDecoder.decodeToString(new Uint8Array(message.message))) as RpcRequest
@@ -208,12 +206,12 @@ export class FlClashVpnService extends CommonVpnService {
   }
 
   /**
-   * 切网交接：丢弃绑在旧网卡上的会话，刷新系统 DNS。
+   * 切网交接（扩展进程唯一权威路径）：NAPI 直接关连接 + 刷 DNS。
+   * UI 进程只做看门狗宽限期，不再经 clash_go.sock 重复 clearConnections/setSystemDns。
    * 不在此处销毁/重建 VPN 连接，避免与 UI 看门狗叠加成启停竞态。
    */
   private async onNetworkChanged(): Promise<void> {
-    this.networkChangeGraceUntil = Date.now() + 5000
-    console.info('ClashVPN network changed, refreshing DNS and connections')
+    console.info('ClashVPN network changed, refreshing DNS and connections via NAPI')
     try {
       closeConnections()
     } catch (e) {
@@ -227,10 +225,6 @@ export class FlClashVpnService extends CommonVpnService {
     } catch (e) {
       console.warn(`ClashVPN updateDns on net change failed: ${(e as Error).message}`)
     }
-  }
-
-  isInNetworkChangeGrace(): boolean {
-    return Date.now() < this.networkChangeGraceUntil
   }
 
   startClash(tunFd: number) {

@@ -479,6 +479,9 @@ export default class EntryAbility extends UIAbility {
       if (ClashViewModel.socketProxy.isInNetworkChangeGrace()) {
         return
       }
+      if (ClashViewModel.isRestartingVpn()) {
+        return
+      }
       if (!ClashViewModel.socketProxy.active) {
         ClashViewModel.socketProxy.active = true;
         ClashViewModel.socketProxy.offlineTime.push(Date.now());
