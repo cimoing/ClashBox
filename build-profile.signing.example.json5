@@ -1,5 +1,5 @@
-// 示例：把下列对象合并进根目录 build-profile.json5 的 app.signingConfigs，
-// 并在对应 product 上设置 "signingConfig": "debug" 或 "release"。
+// 示例：把下列对象合并进根目录 build-profile.json5 的 app.signingConfigs。
+// products 里已预留 "signingConfig": "debug" / "release"，名称必须一致。
 // 切勿把填好口令的文件提交到 git。
 [
   {

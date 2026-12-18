@@ -8,6 +8,8 @@
     "products": [
       {
         "name": "default",
+        // 仅保留名称关联；material 由本机 DevEco 写入 signingConfigs，勿把口令提交入库
+        "signingConfig": "debug",
         "compatibleSdkVersion": "5.0.5(17)",
         "targetSdkVersion": "6.0.0(20)",
         "runtimeOS": "HarmonyOS",
@@ -26,6 +28,7 @@
       },
       {
         "name": "release",
+        "signingConfig": "release",
         "compatibleSdkVersion": "5.0.5(17)",
         "targetSdkVersion": "6.0.0(20)",
         "runtimeOS": "HarmonyOS",
