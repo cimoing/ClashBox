@@ -810,7 +810,7 @@ struct Index {
     }
     // 启动时检查上一次是否崩溃
     if (AppStorage.get<boolean>('crash') === true && !this.uiConfig.isFirstStart) {
-      hilog.info(0x1000, componentName, `进入崩溃日志`)
+      hilog.info(0x1000, componentName, `进入崩溃日志，详细信息见 CrashLog 与 filesDir/crash/last_crash.log`)
       this.isShowWelcome = true
     }
     // 首次启动打开欢迎页
