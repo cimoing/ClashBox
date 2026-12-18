@@ -34,8 +34,6 @@ import { ChangeLanguage } from '../common/utils/ChangeLanguageUtil'
 import { ConfigData, HomeCardInfo, TabBuild } from '../common/entity/PageArgumentEntity'
 import { customAnimationUtil } from '../common/utils/Animation'
 import { DisclaimerCustomDialog, icon_tertiary, theRowCustomDialog } from '../components/Common/Common'
-import { PipManager } from '../common/utils/PipManager'
-import { deviceInfo } from '@kit.BasicServicesKit'
 import { CrashPage } from '../components/Start/CrashPage'
 import { UpdateInfo } from '../common/utils/CheckUpdateUtil'
 import { fileUri, picker, ReadOptions } from '@kit.CoreFileKit'
@@ -43,7 +41,6 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { number2Time, timestampToDateTime } from '../common/utils/TimeConvertUtil'
 import { PXSecScreen } from './PXSecScreen'
 import { getResourceString } from '../common/utils/ResourceStringUtil'
-import BackgroundLocateService from '../common/utils/BackgroundLocateService'
 import { ConvertedUnit } from '../common/utils/DataUnitConvertUtils'
 import { WelcomeUserAgreement } from '../components/Start/WelcomePage'
 import { i18n } from '@kit.LocalizationKit'
@@ -67,7 +64,6 @@ import { Xb_ChangeThemeColor } from 'xb_components/src/main/ets/utils/ChangeThem
 import {
   StatusBarConfig,
   StatusBarIconResource,
-  Xb_BackgroundRunning,
   Xb_ColorModeManager,
   Xb_FloatTabBarAlignCenter,
   Xb_FloatTabBarAlignEnd,
@@ -84,7 +80,6 @@ import {
   Xb_TabTitleFontSize
 } from 'xb_components'
 import { Xb_GoToWeb } from 'xb_components/src/main/ets/utils/JumpTo'
-import BackgroundDownService from '../common/utils/BackgroundDownService'
 import { notificationManager } from '@kit.NotificationKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { cardManager } from '../common/utils/CardManageUtil'
@@ -156,7 +151,6 @@ struct Index {
   // 所有子组件在容器内的对齐方式
   @Provide('stackAlignContentAlignment') stackAlignContentAlignment: Alignment = Alignment.BottomEnd
   @StorageLink('clashConfig') /*@Watch('switchMode')*/clashConfig: ClashConfig = new ClashConfig()
-  @StorageProp("appFlowingState") appFlowingState: AppFlowingState = new AppFlowingState()
   // 欢迎页面栈
   @Provide('WelcomeNavPathStack') welcomePageInfos: NavPathStack = new NavPathStack()
   // 主页面栈
@@ -178,7 +172,7 @@ struct Index {
   // 是否开启`Index`页面的前景模糊
   @Provide('isEnableIndexForegroundBlur') isEnableIndexForegroundBlur: boolean = false
   // 代理启动变量
-  @Provide @Watch('ShowPipChange') proxyEnabled: boolean = false
+  @Provide proxyEnabled: boolean = false
   // 前台判断变量
   @StorageProp('ForwardState') isForward: boolean = true
   // 初始化是否完成
@@ -203,8 +197,6 @@ struct Index {
   @Provide curOffsetRemain: number = 0
   // 恢复时刻
   @Provide theRestoreTime: number = 0
-  // 通知更新任务id
-  @State updateNoticeJob: number = 0
   // 暂停时刻
   @Provide thePauseTime: number = 0
   // 流量任务id
@@ -795,12 +787,13 @@ struct Index {
       EventHub.sendEvent(EventKey.EnabledNotice, true)
     }
 
-    // 检查后台运行全局变量的状态
-    if (this.uiConfig.backgroundLocateModel || this.uiConfig.backgroundDownModel || this.uiConfig.backgroundPiPModel || this.uiConfig.backgroundKeepTask) {
-      this.uiConfig.Enablebackgrounder = true
-    } else {
-      this.uiConfig.Enablebackgrounder = false
-    }
+    // 后台运行功能已移除，关闭旧配置中的保活开关
+    this.uiConfig.backgroundDownModel = false
+    this.uiConfig.backgroundLocateModel = false
+    this.uiConfig.backgroundKeepTask = false
+    this.uiConfig.backgroundPiPModel = false
+    this.uiConfig.Enablebackgrounder = false
+    this.uiConfig.EnabledCoexistNotice = false
 
     // 分享包名
     const localStorage = this.getUIContext().getSharedLocalStorage()
@@ -933,8 +926,6 @@ struct Index {
                 hilog.error(0xFF00, 'Index-Notice', '用户拒绝授权')
                 // 关闭总通知
                 this.uiConfig.Enablednotice = false
-                // 关闭模拟下载
-                this.uiConfig.backgroundDownModel = false
                 // 标记已经请求过授权
                 this.uiConfig.isRequestNotification = true
                 this.promptAction.showToast({ message: $r('app.string.enable_notice_failed') })
@@ -966,16 +957,14 @@ struct Index {
       this.trafficJob = setInterval(job, 1000)
       // TODO 卡片后台启动服务后拉起应用关闭再开启会出现一秒的时间显示错误
       this.proxyStartingDuration = PROXY_STARTED_DURATION_INIT_VALUE
-      // 发布常驻通知(默认为当未启用长时后台运行时)
-      if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice && (!this.uiConfig.Enablebackgrounder || this.uiConfig.EnabledCoexistNotice)) {
+      // 发布常驻通知
+      if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
         this.noticeJob = Date.now()
-        let up = '0'
-        let down = '0'
         try {
           Xb_NotificationUtils.publishTextNotification(this.context,
             {
               title: `${this.appConfig.currentProxyName ?? 'ClashBox'}`,
-              text: `${up}/s ↑ ${down}/s ↓`,
+              text: getResourceString($r('app.string.permanent_notice_running'), this),
             },
             this.uiConfig.EnabledStatusNotice ? notificationManager.SlotType.SERVICE_INFORMATION :
               notificationManager.SlotType.CONTENT_INFORMATION,
@@ -985,37 +974,6 @@ struct Index {
         } catch (err) {
           hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}发布错误: ${err} `);
         }
-        // 更新通知
-        this.updateNoticeJob = setInterval(async () => {
-          up = this.appFlowingState.traffics.getLast()?.up?.toString() ?? "0"
-          down = this.appFlowingState.traffics.getLast()?.down?.toString() ?? "0"
-          hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}更新文本: ${up}/s ↑ ${down}/s ↓ `);
-          try {
-            Xb_NotificationUtils.updateTextNotification(
-              this.noticeJob,
-              {
-                title: `${this.appConfig.currentProxyName ?? 'ClashBox'}`,
-                text: `${up}/s ↑ ${down}/s ↓`,
-              },
-              this.uiConfig.EnabledStatusNotice ? notificationManager.SlotType.SERVICE_INFORMATION :
-                notificationManager.SlotType.CONTENT_INFORMATION, // 服务提醒类型 -> LEVEL_HIGH; CONTENT_INFORMATION -> LEVEL_MIN
-            )
-          } catch (err) {
-            hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}更新错误: ${err} `);
-          }
-        }, 1500)
-      }
-      // 发布模拟下载通知
-      if (this.uiConfig.backgroundDownModel && this.uiConfig.Enablednotice) {
-        BackgroundDownService.start(this.getUIContext().getHostContext()!)
-      }
-      // 发布模拟定位通知
-      if (this.uiConfig.backgroundLocateModel && !this.uiConfig.backgroundKeepTask && this.uiConfig.Enablednotice) {
-        BackgroundLocateService.start(this.getUIContext().getHostContext()!)
-      }
-      // 发布任务保持通知
-      if (!this.uiConfig.backgroundLocateModel && this.uiConfig.backgroundKeepTask && this.uiConfig.Enablednotice) {
-        Xb_BackgroundRunning.start(this.getUIContext().getHostContext()!)
       }
       // 发布实况窗
       LiveViewUtil.startLiveView().then((result) => {
@@ -1027,26 +985,10 @@ struct Index {
     })
     // 停止Clash后
     EventHub.on(EventKey.StopedClash, () => {
-      // 停止模拟下载
-      if (this.uiConfig.backgroundDownModel) {
-        console.log(`BackgroundDownService 即将执行模拟下载停止`)
-        BackgroundDownService.stop(this.context)
-      }
-      // 停止模拟定位
-      if (this.uiConfig.backgroundLocateModel) {
-        console.log(`BackgroundLocateService 即将执行模拟定位停止`)
-        BackgroundLocateService.stop(this.context)
-      }
-      // 停止任务保持
-      if (this.uiConfig.backgroundKeepTask) {
-        console.log(`BackgroundLocateService 即将执行任务保持停止`)
-        Xb_BackgroundRunning.stop(this.context)
-      }
       clearInterval(this.trafficJob)
       // 取消通知
       if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
         Xb_NotificationUtils.cancelNotification(this.noticeJob)
-        clearInterval(this.updateNoticeJob)
       }
       // 关闭实况窗
       LiveViewUtil.stopLiveView().then((result) => {
@@ -1177,12 +1119,9 @@ struct Index {
     // 取消通知
     if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
       Xb_NotificationUtils.cancelNotification(this.noticeJob)
-      clearInterval(this.updateNoticeJob)
     }
     // 纪录软件关闭时间
     this.uiConfig.useTime = new Date().getTime()
-    // 解注册画中画生命周期及状态回调
-    PipManager.getInstance().unregisterPipStateChangeListener()
     this.unRegisterEvent()
     // 解绑listener中注册的回调函数
     // this.deviceHeightListener.off('change');
@@ -1341,25 +1280,6 @@ struct Index {
     this.proxyGroups.refresh()
   }
 
-  /**
-   * 画中画根据代理启动和后台按钮监听是否开启
-   */
-  ShowPipChange() {
-    if (deviceInfo.deviceType === 'tablet') {
-      PipManager.getInstance().updateContentSize(80, 30)
-    }
-    if (this.uiConfig.backgroundPiPModel && this.proxyEnabled) {
-      // 创建画中画控制器
-      PipManager.getInstance().init(this.context)
-      // 禁用自动启用
-      PipManager.getInstance().setAutoStart(true)
-      hilog.info(0xFF00, "PipTag", "代理启用状态： %{public}s", this.proxyEnabled)
-      hilog.info(0xFF00, "PipTag", "画中画启用状态： %{public}s", this.uiConfig.backgroundPiPModel)
-    } else {
-      PipManager.getInstance().setAutoStart(false)
-    }
-  }
-
   onPageShow(): void {
     hilog.info(0xFF00, "TimertestTag", "#onPageShow")
     hilog.info(0xFF00, "PoptestTag", "startPop: %{public}d", this.uiConfig.ShowStartPop)
@@ -1370,9 +1290,7 @@ struct Index {
     }
     this.proxyEnabled = ClashViewModel.vpnStarted
     console.log(`HomeCard 前后台状态：${this.isForward}`)
-    this.ShowPipChange()
     this.initLanguage()
-    PipManager.getInstance().stopPip()
     hilog.info(0x1000, componentName, `#aboutToAppear#Language 用户选择语言：${this.uiConfig.userLanguage}`)
     hilog.info(0x1000, componentName,
       `#aboutToAppear#Language 当前语言文本：${getResourceString(this.currentLanguage, this)}`)
@@ -1399,16 +1317,12 @@ struct Index {
   }
 
   onPageHide(): void {
-    PipManager.getInstance().setAutoStart(true)
     hilog.info(0xFF00, "TimertestTag", "#onPageHide")
     if (this.proxyEnabled) {
       this.thePauseTime = new Date().getTime()
       hilog.info(0xFF00, "TimertestTag", "暂停的时刻： %{public}d", this.thePauseTime)
     }
     console.log(`HomeCard 前后台状态：${this.isForward}`)
-    hilog.info(0xFF00, "PipTag", "代理启用状态： %{public}s", this.proxyEnabled)
-    hilog.info(0xFF00, "PipTag", "画中画启用状态： %{public}s", this.uiConfig.backgroundPiPModel)
-    this.ShowPipChange()
     holdingHandleUtil.stop()
   }
 

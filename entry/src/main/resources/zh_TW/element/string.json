@@ -990,7 +990,7 @@
     },
     {
       "name": "backgrounder_tips",
-      "value": "提示：\n ①啟用後將增加應用程式耗電量，切換模擬定位後請重新啓動軟體；\n ②目前已知自由多視窗模式無法主動啓動畫中畫視窗，且畫中畫啓用後系統將鎖定90FPS；\n ③模擬下載通知不可刪除，否則模擬下載將失效；\n ④模擬下載通知可能會被系統終止而導致功能失效，非必要時建議使用模擬定位或畫中畫功能；\n"
+      "value": "提示：\n ①啟用後將增加應用程式耗電量，切換模擬定位後請重新啓動軟體；\n ②目前已知自由多視窗模式無法主動啓動畫中畫視窗，且畫中畫啓用後系統將鎖定90FPS；\n"
     },
     {
       "name": "backgrounder_tips_2",
@@ -1011,6 +1011,10 @@
     {
       "name": "background_notice_subtitle",
       "value": "不建議關閉"
+    },
+    {
+      "name": "permanent_notice_running",
+      "value": "代理執行中"
     },
     {
       "name": "cellular_data_reminder",
@@ -1154,7 +1158,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "切換Clash核心"
+      "value": "目前使用 mihomo 核心"
     },
     {
       "name": "query_ip_region_placeholder",
@@ -1502,7 +1506,7 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "註：切換核心後需要重啟VPN服務，啟用前臺模式後自行去後臺運行選項裏面選擇一個模擬後臺功能啟動"
+      "value": "目前核心為 mihomo，運行在 VPN 擴充處理程序中"
     },
     {
       "name": "switch_core_foreground_prompt",
@@ -1726,7 +1730,7 @@
     },
     {
       "name": "link_a",
-      "value": "當前系統的前台管理非常嚴格，建議使用過程中開啟軟體的通知及模擬後台功能，以保持應用在前台運行的連接穩定"
+      "value": "當前系統的後台管理非常嚴格，建議使用過程中開啟軟體的通知"
     },
     {
       "name": "node_q",
@@ -2006,7 +2010,7 @@
     },
     {
       "name": "qa_tips",
-      "value": "特別提醒：若VPN連線頻繁中斷，建議啟用「前景模式 + 模擬背景運作」以維持代理服務穩定性，另可將畫中畫視窗縮小至畫面邊緣喔"
+      "value": "特別提醒：若VPN連線頻繁中斷，請檢查網路與設定是否正常"
     },
     {
       "name": "overwrite_dns_subtitle",

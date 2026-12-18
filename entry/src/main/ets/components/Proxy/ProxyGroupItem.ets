@@ -8,7 +8,7 @@ import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { ProxyGroupItemDataSource, ProxyItem, ProxyItemDataSource } from '../../common/datasources/ProxyData';
 import { Profile, ProxySort } from 'proxy_core';
-import { AppConfig, AppState, ClashCore, ProxyCardSize, ProxyGroupType, UIConfig } from '../../entryability/AppState';
+import { AppConfig, AppState, ProxyCardSize, ProxyGroupType, UIConfig } from '../../entryability/AppState';
 import { ProxyNode } from './ProxyNodeItem';
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { customVibrator } from '../../common/utils/VibratorUtil';
@@ -330,13 +330,10 @@ struct ProxyGroupItem {
             this.proxyListLongPressCtxMenuForFavorite.callback()
           })
       }
-      // ClashMeta内核时暂时不能测速及延迟  暂时先屏蔽
-      if (this.appConfig.clashCore === ClashCore.mihomo) {
-        MenuItem({ symbolStartIcon: startIconModifier1, content: $r('app.string.Test_Delay') })
-          .onClick(() => {
-            ClashViewModel.testDelay(item.name)
-          })
-      }
+      MenuItem({ symbolStartIcon: startIconModifier1, content: $r('app.string.Test_Delay') })
+        .onClick(() => {
+          ClashViewModel.testDelay(item.name)
+        })
       // 暂时先屏蔽网站测速功能
       /* MenuItem({ symbolStartIcon: startIconModifier2, content: $r('app.string.Test_Speed') })
          .onClick(() => {

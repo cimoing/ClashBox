@@ -17,7 +17,7 @@ import TopBuilder from "./TopBuilder"
 import { Xb_Studio, Xb_ToastUtil,} from "xb_components"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { LengthMetrics, PromptAction, SymbolGlyphModifier } from "@kit.ArkUI"
-import { AppConfig, ClashCore, isEnd, UIConfig } from "../../entryability/AppState"
+import { AppConfig, isEnd, UIConfig } from "../../entryability/AppState"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { removeItemsByIndex } from "../../common/utils/RemoveItemsUtils"
 import { customVibrator } from "../../common/utils/VibratorUtil"
@@ -179,21 +179,11 @@ struct About {
     }
   }
   // 刷新内核版本信息显示
-  refreshShowKernelVersion(kernel?: ClashCore) {
+  refreshShowKernelVersion() {
     hilog.info(0xFF00, "SettingsKerneltestTag", "当前显示内核：%{public}d", this.appConfig.clashCore)
     const showItem = this.aboutList[0]
     if (showItem && showItem.children) {
-      switch (kernel) {
-        case 0:
-          showItem.children[1].subtitle = `mihomo ${showItem.children[1].subtitle}`
-          break
-        case 1:
-          showItem.children[1].subtitle = `前台模式 ${showItem.children[1].subtitle}`
-          break
-        case 2:
-          showItem.children[1].subtitle = `ClashRS ${showItem.children[1].subtitle}`
-          break
-      }
+      showItem.children[1].subtitle = `mihomo ${showItem.children[1].subtitle}`
       // 使用splice来更新父组件数组
       this.aboutList.splice(0, 1, showItem)
     }
@@ -236,7 +226,7 @@ struct About {
     // 页面加载时初始化实验功能启用状态
     this.refreshShowExperimentalFunction(this.uiConfig.isShowExperimentalFunction)
     // 加载时初始化内核版本显示
-    this.refreshShowKernelVersion(this.appConfig.clashCore)
+    this.refreshShowKernelVersion()
     // 加载时初始化自动检查更新开关状态
     this.refreshShowAutoUpdate(this.uiConfig.autoCheckUpdate)
     hilog.info(0xFF00, "AboutClickTag", "高级功能: %{public}s", this.uiConfig.enabledADvanced)

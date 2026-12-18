@@ -55,7 +55,7 @@ export class AppConfig {
   enableConnect: boolean = false
   accessControl: boolean = false
   testUrl: string = "https://www.gstatic.com/generate204"
-  clashCore: ClashCore = ClashCore.ClashMeta
+  clashCore: ClashCore = ClashCore.mihomo
   switchMode: ProxyMode = ProxyMode.Rule
   constructor() {
   }
@@ -125,7 +125,7 @@ export class UIConfig {
   // 后台运行启用变量
   Enablebackgrounder: boolean = false
   // 模拟定位启用变量
-  backgroundLocateModel: boolean = true
+  backgroundLocateModel: boolean = false
   // 后台保持变量
   backgroundKeepTask: boolean = false
   // 模拟下载启用变量
@@ -206,6 +206,21 @@ export class AppState {
 
     PersistentStorage.persistProp("clashConfig", new ClashConfig(AppState.globalUA))
     PersistentStorage.persistProp("uiConfig", new UIConfig())
+    const appConfig = AppStorage.get<AppConfig>("appConfig")
+    if (appConfig && appConfig.clashCore !== ClashCore.mihomo) {
+      appConfig.clashCore = ClashCore.mihomo
+      AppStorage.set("appConfig", appConfig)
+    }
+    const uiConfig = AppStorage.get<UIConfig>("uiConfig")
+    if (uiConfig) {
+      uiConfig.backgroundDownModel = false
+      uiConfig.backgroundLocateModel = false
+      uiConfig.backgroundKeepTask = false
+      uiConfig.backgroundPiPModel = false
+      uiConfig.Enablebackgrounder = false
+      uiConfig.EnabledCoexistNotice = false
+      AppStorage.set("uiConfig", uiConfig)
+    }
     AppStorage.setOrCreate<AppFlowingState>("appFlowingState", new AppFlowingState())
     // 获取打包类型
     AppState.getAppProvisionType()

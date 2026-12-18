@@ -1006,7 +1006,7 @@
     },
     {
       "name": "backgrounder_tips",
-      "value": "提示：\n ①开启后会导致应用耗电量增加，并且开关模拟定位后请重启软件；\n ②目前已知从自由多窗模式无法主动发起画中画窗口且画中画开启后系统会锁90帧；\n ③模拟下载通知不能删除，否则模拟下载会失效；\n ④模拟下载通知可能会被系统杀死通知而导致模拟下载功能失效，非必要建议使用模拟定位或者画中画功能；\n "
+      "value": "提示：\n ①开启后会导致应用耗电量增加，并且开关模拟定位后请重启软件；\n ②目前已知从自由多窗模式无法主动发起画中画窗口且画中画开启后系统会锁90帧；\n "
     },
     {
       "name": "backgrounder_tips_3",
@@ -1023,6 +1023,10 @@
     {
       "name": "background_notice_subtitle",
       "value": "不建议关闭"
+    },
+    {
+      "name": "permanent_notice_running",
+      "value": "代理运行中"
     },
     {
       "name": "cellular_data_reminder",
@@ -1166,7 +1170,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "切换Clash内核"
+      "value": "当前使用 mihomo 内核"
     },
     {
       "name": "query_ip_region_placeholder",
@@ -1514,7 +1518,7 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "注：切换内核后需要重启VPN服务，启用前台模式后自行去后台运行选项里面选择一个模拟后台功能启动"
+      "value": "当前内核为 mihomo，运行在 VPN 扩展进程中"
     },
     {
       "name": "switch_core_foreground_prompt",
@@ -1738,7 +1742,7 @@
     },
     {
       "name": "link_a",
-      "value": "当前系统的后台管理非常严格，建议使用过程中开启软件的通知及模拟后台功能"
+      "value": "当前系统的后台管理非常严格，建议使用过程中开启软件的通知"
     },
     {
       "name": "node_q",
@@ -2018,7 +2022,7 @@
     },
     {
       "name": "qa_tips",
-      "value": "特别提示：如果发生经常性VPN掉线问题，推荐使用前台模式+模拟后台来实现代理的较稳定运行，另外画中画小窗可以缩小至边框哦"
+      "value": "特别提示：如果发生经常性VPN掉线问题，请检查网络与配置是否正常"
     },
     {
       "name": "overwrite_dns_subtitle",

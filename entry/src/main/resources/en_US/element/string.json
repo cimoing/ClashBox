@@ -994,7 +994,7 @@
     },
     {
       "name": "backgrounder_tips",
-      "value": "Hint:\n① Enabling it will increase the power consumption of the application, and please restart the software after simulating the positioning of the switch;\n② At present, it is known that the free multi window mode cannot actively initiate a picture in picture window, and the system will lock 90 frames after picture in picture is enabled;\n③ The simulated download notification cannot be deleted, otherwise the simulated download will become invalid;\n④ Simulated download notifications may be killed by the system, causing the simulated download function to fail. It is recommended to use simulated positioning or picture in picture functions unless necessary;\n"
+      "value": "Hint:\n① Enabling it will increase the power consumption of the application, and please restart the software after simulating the positioning of the switch;\n② At present, it is known that the free multi window mode cannot actively initiate a picture in picture window, and the system will lock 90 frames after picture in picture is enabled;\n"
     },
     {
       "name": "backgrounder_tips_3",
@@ -1011,6 +1011,10 @@
     {
       "name": "background_notice_subtitle",
       "value": "Not recommended to close"
+    },
+    {
+      "name": "permanent_notice_running",
+      "value": "Proxy running"
     },
     {
       "name": "cellular_data_reminder",
@@ -1146,7 +1150,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "Switch clash kernel"
+      "value": "Current kernel is mihomo"
     },
     {
       "name": "kernel",
@@ -1502,7 +1506,7 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "Note: After switching the kernel, you need to restart the VPN service.After enabling the foreground mode, After enabling the foreground mode, go to the background operation option and select a simulated background function to start"
+      "value": "The current kernel is mihomo and runs in the VPN extension process"
     },
     {
       "name": "switch_core_foreground_prompt",
@@ -1718,7 +1722,7 @@
     },
     {
       "name": "link_a",
-      "value": "The background management of the current system is very strict. It is recommended to turn on the notification and simulation background functions of the software during use to maintain the stable connection of the application running in the background"
+      "value": "The background management of the current system is very strict. It is recommended to turn on the notification function of the software during use"
     },
     {
       "name": "node_q",
@@ -2006,7 +2010,7 @@
     },
     {
       "name": "qa_tips",
-      "value": "Special note: in case of frequent VPN disconnection, it is recommended to use the foreground mode+simulate the background to achieve a more stable operation of the agent. In addition, the picture in picture window can be reduced to the border."
+      "value": "Special note: if the VPN disconnects frequently, check that the network and configuration are working normally."
     },
     {
       "name": "overwrite_dns_subtitle",
