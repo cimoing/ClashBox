@@ -62,14 +62,7 @@ export class ClashViewModel {
     if (this.socketProxy.isInNetworkChangeGrace()) {
       return
     }
-    const now = Date.now()
-    if (now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
-      const waitMs = this.restartVpnCooldownMs - (now - this.lastRestartVpnAt)
-      console.warn(`recoverVpnAfterIpcRefuse delayed ${waitMs}ms: cooldown`)
-      this.scheduleRecoverAfterCooldown(waitMs)
-      return
-    }
-    this.clearRecoverDelayTimer()
+    // 连续拒绝已确认核心不可用，立即恢复；叠加重启由进行中标志拦住
     this.recoverVpnInFlight = true
     console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
     this.socketProxy.offlineTime.push(Date.now())
@@ -77,7 +70,7 @@ export class ClashViewModel {
       const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
       const result = await this.ChangeCore(clashCore)
       if (result) {
-        await this.ReStartVpn()
+        await this.ReStartVpn(true)
       }
     } finally {
       this.recoverVpnInFlight = false
@@ -449,37 +442,14 @@ export class ClashViewModel {
   /** 防止看门狗/多路 Connection refused 叠加重启 */
   private restartVpnInFlight: boolean = false
   private recoverVpnInFlight: boolean = false
-  private recoverDelayTimer: number = -1
   private lastRestartVpnAt: number = 0
   private readonly restartVpnCooldownMs: number = 12000
 
-  private clearRecoverDelayTimer(): void {
-    if (this.recoverDelayTimer >= 0) {
-      clearTimeout(this.recoverDelayTimer)
-      this.recoverDelayTimer = -1
-    }
-  }
-
-  /** 冷却期内只预约一次，到期后若核心仍不可用再恢复 */
-  private scheduleRecoverAfterCooldown(waitMs: number): void {
-    if (this.recoverDelayTimer >= 0) {
-      return
-    }
-    this.recoverDelayTimer = setTimeout(() => {
-      this.recoverDelayTimer = -1
-      if (!this.vpnStarted || this.socketProxy.active) {
-        this.socketProxy.clearIpcRefusedCooldown()
-        return
-      }
-      void this.recoverVpnAfterIpcRefuse()
-    }, waitMs)
-  }
-
   isRestartingVpn(): boolean {
-    return this.restartVpnInFlight || this.recoverVpnInFlight || this.recoverDelayTimer >= 0
+    return this.restartVpnInFlight || this.recoverVpnInFlight
   }
 
-  async ReStartVpn(){
+  async ReStartVpn(force: boolean = false){
     if (!this.vpnStarted) {
       return
     }
@@ -488,7 +458,7 @@ export class ClashViewModel {
       console.warn('ReStartVpn skipped: already in flight')
       return
     }
-    if (now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
+    if (!force && now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
       console.warn(`ReStartVpn skipped: cooldown ${this.restartVpnCooldownMs}ms`)
       return
     }
@@ -608,7 +578,6 @@ export class ClashViewModel {
 
   async StopVpn(){
     this.vpnStarted = false
-    this.clearRecoverDelayTimer()
     this.socketProxy.stopClash()
     // Index里的停止后操作
     EventHub.sendEvent(EventKey.StopedClash)

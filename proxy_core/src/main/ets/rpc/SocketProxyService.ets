@@ -8,7 +8,7 @@ import { ConnectionInfo, IpInfo, LogInfo, Provider, ProxyGroup, ProxyMode,
 import  fs from  "@ohos.file.fs"
 import { fileIo, fileUri } from "@kit.CoreFileKit";
 import { UpdateConfigParams } from '../models/ClashConfig';
-import { checkIp, queryCurrentIpInfo, flushHttpConnections } from '../Request';
+import { queryCurrentIpInfo, flushHttpConnections } from '../Request';
 import { Fd, ParseProxyGroup, VpnOptions } from './FlClashVpnService';
 import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
@@ -215,16 +215,17 @@ export class SocketProxyService implements IClashManager {
     }
     console.warn(`IPtest SocketProxyService#checkIpInfo 重试仍失败`)
 
-    // 所有重试都失败，回退到本地 RPC 方式获取
-    console.warn(`IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，尝试本地方法`)
-    // ★ 回退路径同样遵守 enableIpv6 开关, 直接调用 queryCurrentIpInfo(enableIpv6)
-    // (checkIp() 兼容函数内部无参调用默认允许 IPv6, 不适用此处)
-    const ipResult = await queryCurrentIpInfo(enableIpv6)
-    const result = ipResult ? ipResult.ip : 'Unknown'
-    const country = await this.sendMessageRequest(ClashRpcType.getCountryCode, [result]) as string
+    // 两轮 HTTP 都失败后不再查出口 IP，避免首页再空等一轮
+    console.warn(`IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，回退 Unknown`)
+    let country = ''
+    try {
+      country = await this.sendMessageRequest(ClashRpcType.getCountryCode, ['Unknown']) as string
+    } catch (e) {
+      console.warn(`IPtest SocketProxyService#checkIpInfo getCountryCode failed: ${(e as Error).message}`)
+    }
 
     return {
-      ip: result,
+      ip: 'Unknown',
       country: country
     } as IpInfo
   }

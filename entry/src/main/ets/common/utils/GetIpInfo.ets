@@ -43,14 +43,26 @@ interface IpWhoIsJson {
   ip?: string
 }
 
+function normalizeRegionName(region: string): string {
+  return region
+    .replace(/ Zhuangzu Zizhiqu$/i, '')
+    .replace(/ Huizu Zizhiqu$/i, '')
+    .replace(/ Uygur Zizhiqu$/i, '')
+    .replace(/ Zizhiqu$/i, '')
+    .replace(/ Province$/i, '')
+    .replace(/ Sheng$/i, '')
+    .replace(/ Shi$/i, '')
+}
+
 function mapIpWhoIs(json: IpWhoIsJson): IpInfo {
   const ok = json.success !== false && !!json.country_code
+  const regionName = normalizeRegionName(json.region ?? '')
   return {
     status: ok ? 'success' : 'fail',
     country: json.country ?? '',
     countryCode: json.country_code ?? '',
-    region: '',
-    regionName: json.region ?? '',
+    region: json.region ?? '',
+    regionName: regionName,
     city: json.city ?? '',
     zip: json.postal ?? '',
     lat: json.latitude ?? 0,
