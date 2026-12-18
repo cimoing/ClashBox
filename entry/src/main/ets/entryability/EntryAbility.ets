@@ -488,7 +488,7 @@ export default class EntryAbility extends UIAbility {
         if (!this.isChangeCore) {
           let result = await ClashViewModel.ChangeCore(ClashCore.mihomo);
           if (result) {
-            await ClashViewModel.ReStartVpn();
+            await ClashViewModel.ReStartVpn(true);
           }
         } else {
           this.isChangeCore = false
