@@ -137,11 +137,11 @@ import { IpQualityInfo } from "./models/Common";
     if(resp.responseCode !== 200)
       return null;
     if (typeof resolver == "string" ){
-      console.error("CallIpResolver result ", url, resp)
+      console.debug("CallIpResolver result ", url, resp)
       return resp.result.toString()
     }
     json = resp.result
-    console.error("CallIpResolver result ", url, json)
+    console.debug("CallIpResolver result ", url, json)
     let result = resolver.resolve(JSON.parse(json), json.toString())
     httpRequest.destroy()
     return result;
@@ -210,7 +210,7 @@ function fromIpOnlyJson(json: Record<string, any>): IpInfo | null {
       return { ip, country: '' };
     }
   } catch (e) {
-    console.error('fromIpOnlyJson error:', e);
+    console.warn('fromIpOnlyJson error:', e);
   }
   return null;
 }
@@ -233,7 +233,7 @@ function fromIpDataJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIpWhoIsJson error:', e);
+    console.warn('fromIpWhoIsJson error:', e);
   }
   return null;
 }
@@ -246,7 +246,7 @@ function fromIpInfoIoJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIpInfoIoJson error:', e);
+    console.warn('fromIpInfoIoJson error:', e);
   }
   return null;
 }
@@ -259,7 +259,7 @@ function fromIpApiCoJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIpApiCoJson error:', e);
+    console.warn('fromIpApiCoJson error:', e);
   }
   return null;
 }
@@ -272,7 +272,7 @@ function fromIpSbJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIpSbJson error:', e);
+    console.warn('fromIpSbJson error:', e);
   }
   return null;
 }
@@ -285,7 +285,7 @@ function fromIpWhoIsJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIpWhoIsJson error:', e);
+    console.warn('fromIpWhoIsJson error:', e);
   }
   return null;
 }
@@ -298,7 +298,7 @@ function fromMyIpJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromMyIpJson error:', e);
+    console.warn('fromMyIpJson error:', e);
   }
   return null;
 }
@@ -311,7 +311,7 @@ function fromIpAPIJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIpAPIJson error:', e);
+    console.warn('fromIpAPIJson error:', e);
   }
   return null;
 }
@@ -324,7 +324,7 @@ function fromIdentMeJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.error('fromIdentMeJson error:', e);
+    console.warn('fromIdentMeJson error:', e);
   }
   return null;
 }

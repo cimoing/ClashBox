@@ -334,10 +334,10 @@ export class SocketProxyService implements IClashManager {
     try {
       this.vpnConnection = vpnExtension.createVpnConnection(this.context as common.VpnExtensionContext);
       tunFd = await this.vpnConnection.create(config)
-      console.log("ClashVPN", `获取tunFd: ${tunFd}`)
+      console.info("ClashVPN", `获取tunFd: ${tunFd}`)
       return tunFd;
     } catch (error) {
-      console.log("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
+      console.error("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
       this.vpnConnection?.destroy()
       return -1
     }
@@ -368,7 +368,7 @@ export class SocketProxyService implements IClashManager {
     method: number,
     params: (string| number | boolean) [] = []
   ): Promise<string| number | boolean | undefined>{
-    console.log("sendMessageRequest " + method)
+    console.debug("sendMessageRequest " + method)
 
     return new Promise(async (resolve, reject)=>{
       let client: socket.LocalSocket = socket.constructLocalSocketInstance();
@@ -477,7 +477,7 @@ export class SocketProxyService implements IClashManager {
           tcp.close()
         })
       }).catch((e: Error)=>{
-        console.log("socketProxy error", e.message)
+        console.warn("socketProxy error", e.message)
         this.consecutiveConnectFailures++
         if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
           this.active = false
