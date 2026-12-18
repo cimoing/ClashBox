@@ -202,21 +202,18 @@ export class SocketProxyService implements IClashManager {
       } as IpInfo
     }
 
-    // API 全部失败时重试最多 2 次（间隔 1 秒），
-    // 解决 VPN 刚启动时网络/代理尚未就绪导致 HTTP 请求超时的问题
+    // API 失败时再试 1 次，缩短首页最坏等待
     console.warn(`IPtest SocketProxyService#checkIpInfo 首次 API 请求失败，准备重试`)
-    for (let i = 0; i < 2; i++) {
-      await new Promise<void>((r: Function) => { setTimeout(r, 1000); });
-      ipInfo = await queryCurrentIpInfo(enableIpv6)
-      if (ipInfo) {
-        console.log(`IPtest SocketProxyService#checkIpInfo 第 ${i + 2} 次重试成功 IP: ${ipInfo.ip}`)
-        return {
-          ip: ipInfo.ip,
-          country: ipInfo.country
-        } as IpInfo
-      }
-      console.warn(`IPtest SocketProxyService#checkIpInfo 第 ${i + 2} 次重试仍失败`)
+    await new Promise<void>((r: Function) => { setTimeout(r, 1000); });
+    ipInfo = await queryCurrentIpInfo(enableIpv6)
+    if (ipInfo) {
+      console.log(`IPtest SocketProxyService#checkIpInfo 重试成功 IP: ${ipInfo.ip}`)
+      return {
+        ip: ipInfo.ip,
+        country: ipInfo.country
+      } as IpInfo
     }
+    console.warn(`IPtest SocketProxyService#checkIpInfo 重试仍失败`)
 
     // 所有重试都失败，回退到本地 RPC 方式获取
     console.warn(`IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，尝试本地方法`)

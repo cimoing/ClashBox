@@ -389,8 +389,7 @@ export async function queryCurrentIpInfo(enableIpv6: boolean = true): Promise<Ip
     }
     const url = entries[i][0];
     const parser = entries[i][1];
-    const perSource = remaining < 1500 ? remaining : 1500;
-    const info = await requestIpInfoFast(url, parser, perSource, perSource);
+    const info = await requestIpInfoFast(url, parser, remaining);
     if (info) {
       result = info;
       break;
@@ -429,12 +428,30 @@ async function queryIpv6Info(): Promise<IpInfo | null> {
 }
 
 async function requestIpInfoFast(url: string, parser: IpInfoParser, timeout: number, readTimeout: number = 2000): Promise<IpInfo | null> {
+  const budget = timeout > 0 ? timeout : 1;
+  const connectBudget = budget < 1000 ? budget : 1000;
+  const readBudget = readTimeout === 2000 ? budget : readTimeout;
   const httpRequest = http.createHttp();
+  let timerId: number = -1;
   try {
-    const resp = await httpRequest.request(url, {
-      connectTimeout: timeout,
-      readTimeout: readTimeout
+    const requestPromise = httpRequest.request(url, {
+      connectTimeout: connectBudget,
+      readTimeout: readBudget
     });
+    requestPromise.catch(() => {
+    });
+    const resp = await Promise.race([
+      requestPromise,
+      new Promise<http.HttpResponse>((_, reject) => {
+        timerId = setTimeout(() => {
+          try {
+            httpRequest.destroy();
+          } catch (_) {
+          }
+          reject(new Error('ip lookup timeout'));
+        }, budget);
+      })
+    ]);
     if (resp.responseCode !== 200) {
       return null;
     }
@@ -444,7 +461,13 @@ async function requestIpInfoFast(url: string, parser: IpInfoParser, timeout: num
   } catch (e) {
     return null;
   } finally {
-    httpRequest.destroy();
+    if (timerId >= 0) {
+      clearTimeout(timerId);
+    }
+    try {
+      httpRequest.destroy();
+    } catch (_) {
+    }
   }
 }
 

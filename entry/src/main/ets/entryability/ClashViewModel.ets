@@ -64,9 +64,12 @@ export class ClashViewModel {
     }
     const now = Date.now()
     if (now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
-      console.warn(`recoverVpnAfterIpcRefuse skipped: cooldown ${this.restartVpnCooldownMs}ms`)
+      const waitMs = this.restartVpnCooldownMs - (now - this.lastRestartVpnAt)
+      console.warn(`recoverVpnAfterIpcRefuse delayed ${waitMs}ms: cooldown`)
+      this.scheduleRecoverAfterCooldown(waitMs)
       return
     }
+    this.clearRecoverDelayTimer()
     this.recoverVpnInFlight = true
     console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
     this.socketProxy.offlineTime.push(Date.now())
@@ -446,11 +449,34 @@ export class ClashViewModel {
   /** 防止看门狗/多路 Connection refused 叠加重启 */
   private restartVpnInFlight: boolean = false
   private recoverVpnInFlight: boolean = false
+  private recoverDelayTimer: number = -1
   private lastRestartVpnAt: number = 0
   private readonly restartVpnCooldownMs: number = 12000
 
+  private clearRecoverDelayTimer(): void {
+    if (this.recoverDelayTimer >= 0) {
+      clearTimeout(this.recoverDelayTimer)
+      this.recoverDelayTimer = -1
+    }
+  }
+
+  /** 冷却期内只预约一次，到期后若核心仍不可用再恢复 */
+  private scheduleRecoverAfterCooldown(waitMs: number): void {
+    if (this.recoverDelayTimer >= 0) {
+      return
+    }
+    this.recoverDelayTimer = setTimeout(() => {
+      this.recoverDelayTimer = -1
+      if (!this.vpnStarted || this.socketProxy.active) {
+        this.socketProxy.clearIpcRefusedCooldown()
+        return
+      }
+      void this.recoverVpnAfterIpcRefuse()
+    }, waitMs)
+  }
+
   isRestartingVpn(): boolean {
-    return this.restartVpnInFlight || this.recoverVpnInFlight
+    return this.restartVpnInFlight || this.recoverVpnInFlight || this.recoverDelayTimer >= 0
   }
 
   async ReStartVpn(){
@@ -582,6 +608,7 @@ export class ClashViewModel {
 
   async StopVpn(){
     this.vpnStarted = false
+    this.clearRecoverDelayTimer()
     this.socketProxy.stopClash()
     // Index里的停止后操作
     EventHub.sendEvent(EventKey.StopedClash)
