@@ -994,7 +994,7 @@
     },
     {
       "name": "backgrounder_tips",
-      "value": "Hint:\n① Enabling it will increase the power consumption of the application, and please restart the software after simulating the positioning of the switch;\n② At present, it is known that the free multi window mode cannot actively initiate a picture in picture window, and the system will lock 90 frames after picture in picture is enabled;\n③ The simulated download notification cannot be deleted, otherwise the simulated download will become invalid;\n④ Simulated download notifications may be killed by the system, causing the simulated download function to fail. It is recommended to use simulated positioning or picture in picture functions unless necessary;\n"
+      "value": "Hint:\n① Enabling it will increase the power consumption of the application, and please restart the software after simulating the positioning of the switch;\n② At present, it is known that the free multi window mode cannot actively initiate a picture in picture window, and the system will lock 90 frames after picture in picture is enabled;\n"
     },
     {
       "name": "backgrounder_tips_3",

@@ -84,7 +84,6 @@ import {
   Xb_TabTitleFontSize
 } from 'xb_components'
 import { Xb_GoToWeb } from 'xb_components/src/main/ets/utils/JumpTo'
-import BackgroundDownService from '../common/utils/BackgroundDownService'
 import { notificationManager } from '@kit.NotificationKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { cardManager } from '../common/utils/CardManageUtil'
@@ -792,8 +791,16 @@ struct Index {
       EventHub.sendEvent(EventKey.EnabledNotice, true)
     }
 
+    // 模拟下载通知已移除。旧配置若只开了模拟下载，改回默认的模拟定位保活。
+    if (this.uiConfig.backgroundDownModel) {
+      this.uiConfig.backgroundDownModel = false
+      if (!this.uiConfig.backgroundLocateModel && !this.uiConfig.backgroundPiPModel && !this.uiConfig.backgroundKeepTask) {
+        this.uiConfig.backgroundLocateModel = true
+      }
+    }
+
     // 检查后台运行全局变量的状态
-    if (this.uiConfig.backgroundLocateModel || this.uiConfig.backgroundDownModel || this.uiConfig.backgroundPiPModel || this.uiConfig.backgroundKeepTask) {
+    if (this.uiConfig.backgroundLocateModel || this.uiConfig.backgroundPiPModel || this.uiConfig.backgroundKeepTask) {
       this.uiConfig.Enablebackgrounder = true
     } else {
       this.uiConfig.Enablebackgrounder = false
@@ -930,8 +937,6 @@ struct Index {
                 hilog.error(0xFF00, 'Index-Notice', '用户拒绝授权')
                 // 关闭总通知
                 this.uiConfig.Enablednotice = false
-                // 关闭模拟下载
-                this.uiConfig.backgroundDownModel = false
                 // 标记已经请求过授权
                 this.uiConfig.isRequestNotification = true
                 this.promptAction.showToast({ message: $r('app.string.enable_notice_failed') })
@@ -981,10 +986,6 @@ struct Index {
           hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}发布错误: ${err} `);
         }
       }
-      // 发布模拟下载通知
-      if (this.uiConfig.backgroundDownModel && this.uiConfig.Enablednotice) {
-        BackgroundDownService.start(this.getUIContext().getHostContext()!)
-      }
       // 发布模拟定位通知
       if (this.uiConfig.backgroundLocateModel && !this.uiConfig.backgroundKeepTask && this.uiConfig.Enablednotice) {
         BackgroundLocateService.start(this.getUIContext().getHostContext()!)
@@ -1003,11 +1004,6 @@ struct Index {
     })
     // 停止Clash后
     EventHub.on(EventKey.StopedClash, () => {
-      // 停止模拟下载
-      if (this.uiConfig.backgroundDownModel) {
-        console.log(`BackgroundDownService 即将执行模拟下载停止`)
-        BackgroundDownService.stop(this.context)
-      }
       // 停止模拟定位
       if (this.uiConfig.backgroundLocateModel) {
         console.log(`BackgroundLocateService 即将执行模拟定位停止`)

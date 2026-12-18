@@ -13,8 +13,6 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 struct Backgrounder {
   // UI控制变量
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
-  // 模拟下载控制变量
-  @State @Watch('onBackgroundValueChange') isDown: boolean = false
   // 模拟画中画控制变量
   @State @Watch('onBackgroundValueChange') isPiP: boolean = false
   // 模拟定位控制变量
@@ -25,10 +23,6 @@ struct Backgrounder {
   @State theColsedDialogTitle: ResourceStr = $r('app.string.simulate_locate_closed_tips')
   // 模拟定位关闭提示弹窗内容文本
   @State closedContentText: ResourceStr = $r('app.string.simulate_locate_closed_content_text')
-  // 模拟启用提示弹窗标题
-  @State theOpenDialogTitle: ResourceStr = $r('app.string.simulate_down_open_tips')
-  // 模拟画中画启用提示弹窗内容文本
-  @State openContentText: ResourceStr = $r('app.string.simulate_down_open_content_text')
   @Consume('NavSettingsPathStack') SettingsPageInfos: NavPathStack
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
   // 高度断点
@@ -85,14 +79,11 @@ struct Backgrounder {
         }.onClick(() => {
           if(this.isLocate) {
             // 打开模拟定位关闭提示弹窗
-            if(!this.isDown && !this.isDown) {
-              this.closeDialogController.open()
-            }
+            this.closeDialogController.open()
           } else {
-            // 关闭模拟下载并开启模拟定位
-            this.isDown = false
+            // 开启模拟定位
             this.isKeepTask = false
-            this.noticePermission('locate')
+            this.noticePermission()
           }
         })
         // 模拟画中画
@@ -115,29 +106,6 @@ struct Backgrounder {
             this.isPiP = false
           } else {
             this.isPiP = true
-          }
-        })
-        // 模拟下载
-        ListItem() {
-          Row() {
-            toggleRowList({
-              icons: $r('sys.symbol.circle_and_arrow_down'),
-              title: $r('app.string.simulate_down'),
-              subtitle: $r('app.string.simulate_down_subtitle'),
-            }) {
-              Toggle({ type: ToggleType.Switch, isOn: $$this.isDown })
-                .selectedColor(this.icon_emphasize)
-                .hitTestBehavior(HitTestMode.None)
-                .margin({right: 12})
-            }
-          }
-        }.onClick(() => {
-          if(this.isDown) {
-            // 模拟下载关闭
-            this.isDown = false
-          } else {
-            // 打开模拟下载启用提示弹窗
-            this.openDialogController.open()
           }
         })
         // 提示
@@ -204,34 +172,6 @@ struct Backgrounder {
     this.uiConfig.backgroundLocateModel = false
   }
 
-  /**
-   * 启用模拟模拟下载提示弹窗控制器
-   */
-  openDialogController: CustomDialogController = new CustomDialogController({
-    builder: theRowCustomDialog({
-      theDialogTitle: this.theOpenDialogTitle,
-      contentText: this.openContentText,
-      cancel: ()=> { this.onopenCancel() },
-      confirm: ()=> { this.onopenAccept() }
-    }),
-  })
-  // 模拟下载启用提示弹窗-取消
-  onopenCancel() {
-    // 将模拟下载设置为 false
-    this.isDown = false
-    hilog.info(0xFF00, "BackgrounderSwitchtestTag", "模拟下载设置为: %{public}s", this.isDown)
-  }
-  // 模拟下载启用提示弹窗-启用
-  onopenAccept() {
-    // 关闭其它两个模拟
-    if(this.isLocate) {
-      // 关闭模拟定位
-      this.oncloseAccept()
-    }
-    hilog.info(0xFF00, "BackgroundertestTag", "模拟下载正在开启")
-    this.noticePermission('down')
-  }
-
   toDialogController: CustomDialogController = new CustomDialogController({
     builder: theRowCustomDialog({
       theDialogTitle: $r('app.string.notice_request_to_settings'),
@@ -261,7 +201,6 @@ struct Backgrounder {
     // 初始化开关状态
     this.isLocate = this.uiConfig.backgroundLocateModel
     this.isKeepTask = this.uiConfig.backgroundKeepTask
-    this.isDown = this.uiConfig.backgroundDownModel
     this.isPiP = this.uiConfig.backgroundPiPModel
   }
 
@@ -273,17 +212,17 @@ struct Backgrounder {
     // 持久化开关状态
     this.uiConfig.backgroundLocateModel = this.isLocate
     this.uiConfig.backgroundKeepTask = this.isKeepTask
-    this.uiConfig.backgroundDownModel = this.isDown
+    this.uiConfig.backgroundDownModel = false
     this.uiConfig.backgroundPiPModel = this.isPiP
     // 改变后台运行全局变量的状态
-    if(this.isKeepTask || this.isDown || this.isPiP || this.isLocate) {
+    if(this.isKeepTask || this.isPiP || this.isLocate) {
       this.uiConfig.Enablebackgrounder = true
     } else {
       this.uiConfig.Enablebackgrounder = false
     }
   }
 
-  async noticePermission(id: 'down' | 'locate') {
+  async noticePermission() {
     try {
       // 先获取最新权限状态
       const currentStatus = await notificationManager.isNotificationEnabled()
@@ -293,11 +232,8 @@ struct Backgrounder {
         this.getUIContext()?.animateTo({
           duration: this.uiConfig.animationSpeed,
         }, () => {
-          if (!this.isLocate && id === 'locate') {
+          if (!this.isLocate) {
             this.isLocate = true
-          }
-          if (!this.isDown && id === 'down') {
-            this.isDown = true
           }
           this.uiConfig.Enablednotice = true
         })
@@ -314,11 +250,8 @@ struct Backgrounder {
             this.getUIContext()?.animateTo({
               duration: this.uiConfig.animationSpeed,
             }, () => {
-              if (!this.isLocate && id === 'locate') {
+              if (!this.isLocate) {
                 this.isLocate = true
-              }
-              if (!this.isDown && id === 'down') {
-                this.isDown = true
               }
               this.uiConfig.Enablednotice = true
             })
@@ -327,12 +260,11 @@ struct Backgrounder {
               hilog.error(0xFF00, "BackgrounderSwitchtestTag",'用户拒绝授权')
               this.uiConfig.Enablednotice = false
               this.isLocate = false
-              this.isDown = false
               this.uiConfig.isRequestNotification = true
             }
           }
         } else {
-          // 已请求过权限且通知开关,模拟定位、模拟下载开关均未启用，进入跳转设置
+          // 已请求过权限且通知开关、模拟定位均未启用，进入跳转设置
           if(!this.uiConfig.Enablednotice) {
             this.toDialogController.open()
           }
