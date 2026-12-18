@@ -32,6 +32,7 @@ import { getHome, getProfilePath } from '../appPath';
 import { ClashConfig, Tun, UpdateConfigParams } from '../models/ClashConfig';
 import { readFile, readFileUri, readText } from '../fileUtils';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
+import { fileIo } from '@kit.CoreFileKit';
 
 export interface AccessControl {
   mode: string
@@ -262,11 +263,22 @@ export class FlClashVpnService extends CommonVpnService {
     try {
       let json = JSON.parse(element) as RpcResult
       let fd = JSON.parse(json.result as string) as Fd
-      this.protectWithRetry(fd.value, 3).then(() => {
+      this.protectWithRetry(fd.value, 4).then(() => {
         setFdMap(fd.id)
       }).catch((protectErr: Error) => {
-        // 重试仍失败：打 hilog 点便于确认后台 protect 是否被系统中断（hilog | grep ClashVPN protect）
-        console.error("ClashVPN protect failed after retry, skipping setFdMap for fd.id=" + fd.id, protectErr.message, element)
+        // 重试仍失败：关闭出站 fd，避免内核 5s 超时后未保护拨号打回 TUN。
+        // 随后仍 setFdMap 解除 Go 等待，使该次连接尽快失败而非回环。
+        console.error("ClashVPN protect failed after retry, closing fd.id=" + fd.id, protectErr.message, element)
+        try {
+          fileIo.closeSync(fd.value)
+        } catch (closeErr) {
+          console.warn(`ClashVPN close unprotected fd=${fd.value} failed: ${(closeErr as Error).message}`)
+        }
+        try {
+          setFdMap(fd.id)
+        } catch (mapErr) {
+          console.warn(`ClashVPN setFdMap after protect fail id=${fd.id}: ${(mapErr as Error).message}`)
+        }
       })
     } catch (e) {
       console.error("ClashVPN message parse error", (e as Error).message, element)

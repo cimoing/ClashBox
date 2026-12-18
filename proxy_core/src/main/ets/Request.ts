@@ -190,22 +190,16 @@ export interface IpInfo {
 
 type IpInfoParser = (json: Record<string, any>) => IpInfo | null;
 
-/** IP 信息来源配置 */
+/** 出口 IP 查询仅走 HTTPS，按顺序回退，避免一次查询把出口地址扇出到多家第三方 */
 const ipInfoSources: Record<string, IpInfoParser> = {
   'https://ipapi.co/json': fromIpApiCoJson, // 此源支持 IPv6 的查询
-  'https://api.vore.top/api/IPdata': fromIpDataJson, // 此源是之前默认的源
   'https://ipwho.is': fromIpWhoIsJson,
-  'https://api.myip.com': fromMyIpJson,
-  'https://ident.me/json': fromIdentMeJson,
-  'http://ip-api.com/json': fromIpAPIJson,
   'https://api.ip.sb/geoip': fromIpSbJson,
-  'https://ipinfo.io/json': fromIpInfoIoJson,
 };
 
 /** IPv6 专用 IP 信息来源（仅查询 IPv6 地址） */
 const ipv6Sources: Record<string, IpInfoParser> = {
   'https://api6.ipify.org?format=json': fromIpOnlyJson,
-  'https://v6.ident.me/json': fromIdentMeJson,
 };
 
 /** 仅解析 IP 地址（无国家信息），用于 api6.ipify.org 等纯 IP 接口 */
@@ -377,57 +371,29 @@ async function requestIpInfo(url: string, parser: IpInfoParser): Promise<IpInfo 
 
 /**
  * 查询当前 IP 信息（包含 IP 地址和国家代码）
- * 优化：并行请求所有来源，竞速返回最快结果，同时降低超时时间
- * 额外查询 IPv6 专用来源，获取 IPv6 地址
+ * 按 HTTPS 来源顺序回退：成功即返回，避免并行扇出。
+ * enableIpv6=false 时跳过 IPv6 专用来源。
  * @returns IpInfo 或 null
  */
 export async function queryCurrentIpInfo(enableIpv6: boolean = true): Promise<IpInfo | null> {
   const entries = Object.entries(ipInfoSources);
-  const CONCURRENT_RACE_TIMEOUT = 2000;
-
-  // ★ 并行发起 IPv6 查询：不阻塞主 IP 返回，避免 IPv6 源无响应时拖慢整个查询
-  // 基础-ipv6(clashConfig.ipv6)与网络-ipv6(UIConfig.vpnIpv6)都未开启时 enableIpv6=false,
-  // 跳过 IPv6 专用来源查询, 避免未启用 IPv6 仍向外网查询 IPv6 地址
-  const ipv6Promise = enableIpv6 ? queryIpv6Info() : Promise.resolve(null);
-
-  const result = await new Promise<IpInfo | null>((resolve) => {
-    let settled = false;
-    let failedCount = 0;
-    const total = entries.length;
-
-    for (const [url, parser] of entries) {
-      requestIpInfoFast(url, parser, 1500).then((info: IpInfo | null) => {
-        if (settled) return;
-        if (info) {
-          settled = true;
-          resolve(info);
-        } else {
-          failedCount++;
-          if (failedCount >= total) {
-            resolve(null);
-          }
-        }
-      });
+  let result: IpInfo | null = null;
+  for (let i = 0; i < entries.length; i++) {
+    const url = entries[i][0];
+    const parser = entries[i][1];
+    const info = await requestIpInfoFast(url, parser, 2500);
+    if (info) {
+      result = info;
+      break;
     }
-
-    setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(null);
-      }
-    }, CONCURRENT_RACE_TIMEOUT);
-  });
+  }
 
   if (result) {
-    // 主 IP 已到手：IPv6 若已在主 IP 竞速期间返回则补充字段，否则立即返回不等待
-    const ipv6 = await Promise.race([
-      ipv6Promise,
-      new Promise<IpInfo | null>((resolve) => {
-        setTimeout(() => resolve(null), 0);
-      })
-    ]);
-    if (ipv6 && ipv6.ip) {
-      result.ipv6 = ipv6.ip;
+    if (enableIpv6) {
+      const ipv6 = await queryIpv6Info();
+      if (ipv6 && ipv6.ip) {
+        result.ipv6 = ipv6.ip;
+      }
     }
     return result;
   }

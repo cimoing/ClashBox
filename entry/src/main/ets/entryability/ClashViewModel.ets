@@ -45,7 +45,31 @@ export class ClashViewModel {
     ClashViewModel.promptAction = promptAction
     await this.profileRepo.init(context)
     this.socketProxy.init(context)
+    this.socketProxy.onConnectionRefused = () => {
+      void this.recoverVpnAfterIpcRefuse()
+    }
     await this.initGeoIp()
+  }
+
+  /** IPC 连续 Connection refused 时重建 VPN；与看门狗共用 ReStartVpn 互斥/冷却 */
+  async recoverVpnAfterIpcRefuse() {
+    if (!this.vpnStarted) {
+      return
+    }
+    if (this.restartVpnInFlight) {
+      return
+    }
+    if (this.socketProxy.isInNetworkChangeGrace()) {
+      return
+    }
+    console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
+    this.socketProxy.active = true
+    this.socketProxy.offlineTime.push(Date.now())
+    const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
+    const result = await this.ChangeCore(clashCore)
+    if (result) {
+      await this.ReStartVpn()
+    }
   }
   // 添加配置 url
   async addOrUpdateProfileByUrl(data: ConfigData, id: string | null) {

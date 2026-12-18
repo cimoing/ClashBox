@@ -79,16 +79,20 @@ export class SocketProxyService implements IClashManager {
     resetIpcRefusedCooldown()
   }
 
-  /** 检测 connection refused 类错误并触发全局自愈回调 */
+  /** 检测 connection refused 类错误并触发全局自愈回调（连续失败达到阈值才通知） */
   private notifyConnectionRefused(e: Error): void {
     if (this.isInNetworkChangeGrace()) {
       console.warn('SocketProxyService skip connection-refused recovery during network change grace')
       return
     }
     const msg = e?.message ?? String(e)
-    if (msg.includes('Connection refused') || msg.includes('VPN服务未启动')) {
-      this.onConnectionRefused?.()
+    if (!(msg.includes('Connection refused') || msg.includes('VPN服务未启动'))) {
+      return
     }
+    if (this.consecutiveConnectFailures < 3) {
+      return
+    }
+    this.onConnectionRefused?.()
   }
 
   async setLogObserver(observer: (message: LogInfo) => void): Promise<()=>void> {
@@ -465,6 +469,7 @@ export class SocketProxyService implements IClashManager {
         })
       }).catch((e: Error)=>{
         console.log("socketProxy error", e.message)
+        this.consecutiveConnectFailures++
         this.notifyConnectionRefused(e)
         reject(e)
       });

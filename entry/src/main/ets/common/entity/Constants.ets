@@ -844,7 +844,7 @@ export const ThirdServicesList: TCItemProp[] = [
   { title: 'CodeMirror', content: 'https://codemirror.net/' },
   { title: '应用检索服务', content: 'https://next.vcck.cn/' },
   { title: 'VORE-API', content: 'https://api.vore.top/doc/IPdata.html' },
-  { title: 'IP-API', content: 'https://ip-api.com/' },
+  { title: 'IPAPI.CO', content: 'https://ipapi.co/' },
   { title: 'IPWHOIS.IO', content: 'https://ipwhois.io/' },
   { title: 'IPinfo', content: 'https://ipinfo.io/' },
   { title: 'ifconfig.me', content: 'https://ifconfig.me/' },

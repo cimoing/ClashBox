@@ -22,4 +22,6 @@ ClashBox是一个HarmonyOS NEXT(OpenHarmony)平台的代理软件，使用改版
 git submodule update --init --recursive
 ```
 
-`xb_components`、`gvisor-ohos` 仍为子模块。`flclash/core` 已移除错误挂载，勿再初始化旧的 Clash.Meta URL。
+`xb_components`、`gvisor-ohos` 仍为子模块。未执行上述命令时，`xb_components` 为空目录，构建会失败。`flclash/core` 已移除错误挂载，勿再初始化旧的 Clash.Meta URL。
+
+Windows 若 `gvisor-ohos` 源文件大量缺失，可先执行 `git config core.longpaths true` 后再 `git submodule update --init --force`。
