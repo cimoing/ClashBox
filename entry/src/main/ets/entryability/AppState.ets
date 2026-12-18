@@ -37,6 +37,22 @@ export class AppFlowingState{
 
 }
 
+/** mihomo / Clash 延迟测试标准地址，返回 HTTP 204 */
+export const DEFAULT_DELAY_TEST_URL: string = "https://www.gstatic.com/generate_204"
+/** 历史错误默认值，缺少下划线，实际返回 404 */
+export const LEGACY_DELAY_TEST_URL: string = "https://www.gstatic.com/generate204"
+
+export function normalizeDelayTestUrl(url: string | undefined): string {
+  if (url === undefined) {
+    return DEFAULT_DELAY_TEST_URL
+  }
+  const trimmed = url.trim()
+  if (trimmed === "" || trimmed === LEGACY_DELAY_TEST_URL || trimmed === "http://www.gstatic.com/generate204") {
+    return DEFAULT_DELAY_TEST_URL
+  }
+  return trimmed
+}
+
 export class AppConfig {
   currentProfileId?: string
   currentProxyName?: string
@@ -54,7 +70,7 @@ export class AppConfig {
   enableRequest: boolean = false
   enableConnect: boolean = false
   accessControl: boolean = false
-  testUrl: string = "https://www.gstatic.com/generate204"
+  testUrl: string = DEFAULT_DELAY_TEST_URL
   clashCore: ClashCore = ClashCore.mihomo
   switchMode: ProxyMode = ProxyMode.Rule
   constructor() {
@@ -207,9 +223,20 @@ export class AppState {
     PersistentStorage.persistProp("clashConfig", new ClashConfig(AppState.globalUA))
     PersistentStorage.persistProp("uiConfig", new UIConfig())
     const appConfig = AppStorage.get<AppConfig>("appConfig")
-    if (appConfig && appConfig.clashCore !== ClashCore.mihomo) {
-      appConfig.clashCore = ClashCore.mihomo
-      AppStorage.set("appConfig", appConfig)
+    if (appConfig) {
+      let changed = false
+      if (appConfig.clashCore !== ClashCore.mihomo) {
+        appConfig.clashCore = ClashCore.mihomo
+        changed = true
+      }
+      const normalizedTestUrl = normalizeDelayTestUrl(appConfig.testUrl)
+      if (appConfig.testUrl !== normalizedTestUrl) {
+        appConfig.testUrl = normalizedTestUrl
+        changed = true
+      }
+      if (changed) {
+        AppStorage.set("appConfig", appConfig)
+      }
     }
     const uiConfig = AppStorage.get<UIConfig>("uiConfig")
     if (uiConfig) {

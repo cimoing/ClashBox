@@ -241,6 +241,11 @@ func handleRemoteRequest(request RpcRequest, fn func(RpcResult)) {
 			"proxy-name": name,
 			"timeout":    timeout,
 		}
+		if len(request.Params) > 2 {
+			if testURL, ok := request.Params[2].(string); ok && testURL != "" {
+				testInfo["test-url"] = testURL
+			}
+		}
 		json, _ := json.Marshal(testInfo)
 
 		handleAsyncTestDelay(string(json), func(value string) {

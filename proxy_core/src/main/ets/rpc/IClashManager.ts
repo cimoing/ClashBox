@@ -71,7 +71,7 @@ export interface IClashManager {
   queryProviders(): Promise<Provider[]>;
   updateProvider(provider: Provider): Promise<string>;
 
-  healthCheck(group: string): Promise<number>;
+  healthCheck(group: string, timeout?: number, testUrl?: string): Promise<number>;
   loadConfig(path: UpdateConfigParams): Promise<string>;
   setLogObserver(observer: (log: LogInfo) => void): Promise<() => void>;
 }
