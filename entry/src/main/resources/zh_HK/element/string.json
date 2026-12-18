@@ -1158,7 +1158,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "切換Clash核心"
+      "value": "目前使用 mihomo 核心"
     },
     {
       "name": "query_ip_region_placeholder",
@@ -1506,7 +1506,7 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "注意：切換核心後需要重啟VPN服務，啟用前臺模式後自行去後臺運行選項裏面選擇一個模擬後臺功能啟動"
+      "value": "目前核心為 mihomo，運行在 VPN 擴展進程中"
     },
     {
       "name": "switch_core_foreground_prompt",
@@ -1730,7 +1730,7 @@
     },
     {
       "name": "link_a",
-      "value": "當前系統的前台管理非常嚴格，建議使用過程中開啟軟體的通知及模擬後台功能，以保持應用在前台運行的連接穩定"
+      "value": "當前系統的後台管理非常嚴格，建議使用過程中開啟軟體的通知"
     },
     {
       "name": "node_q",
@@ -2010,7 +2010,7 @@
     },
     {
       "name": "qa_tips",
-      "value": "特別提示：如發生經常性VPN斷線問題，建議使用「前台模式 + 模擬後台」實現代理較穩定運作，另外子母畫面小視窗可縮小至邊框呀"
+      "value": "特別提示：如發生經常性VPN斷線問題，請檢查網絡與配置是否正常"
     },
     {
       "name": "overwrite_dns_subtitle",

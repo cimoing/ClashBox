@@ -33,13 +33,8 @@
         "maxWindowHeight": 4800,
         "exported": true,
         "backgroundModes": [
-          // 长时任务类型的配置项
-          // 数据传输
-          "dataTransfer",
-          // 定位
-          "location",
-          // 任务保持
-          "taskKeeping"
+          // 配置自动更新使用的数据传输长时任务
+          "dataTransfer"
         ],
         "skills": [
           {
@@ -104,37 +99,7 @@
       {
         // PC窗口透明色
         'name': "ohos.permission.SET_WINDOW_TRANSPARENT"
-      },
-      {
-        "name": "ohos.permission.LOCATION",
-        "reason": "$string:permission_reason_MICROPHONE",
-        "usedScene": {
-          "abilities": [
-            "EntryAbility"
-          ],
-          "when": "inuse"
-        }
-      },
-      {
-        "name": "ohos.permission.LOCATION_IN_BACKGROUND",
-        "reason": "$string:permission_reason_MICROPHONE",
-        "usedScene": {
-          "abilities": [
-            "EntryAbility"
-          ],
-          "when": "inuse"
-        }
-      },
-      {
-        "name": "ohos.permission.APPROXIMATELY_LOCATION",
-        "reason": "$string:permission_reason_MICROPHONE",
-        "usedScene": {
-          "abilities": [
-            "EntryAbility"
-          ],
-          "when": "inuse"
-        }
-      },
+      }
     ],
     "extensionAbilities": [
       {

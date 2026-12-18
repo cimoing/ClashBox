@@ -158,11 +158,11 @@ struct Notice {
               Row() {
                 // 通知总开关
                 Toggle({ type: ToggleType.Switch, isOn: $$this.uiConfig.Enablednotice })
-                  .opacity(this.uiConfig.Enablebackgrounder ? 0.5 : 1)
+                  .opacity(1)
                   .selectedColor(this.icon_emphasize)
                   .hitTestBehavior(HitTestMode.None)
                   .margin({right: 12})
-              }.hitTestBehavior(this.uiConfig.Enablebackgrounder ? HitTestMode.None : HitTestMode.Default)
+              }.hitTestBehavior(HitTestMode.Default)
               .onClick(() => {
                 // 触发总通知启用, 非 上一次状态
                 EventHub.sendEvent(EventKey.EnabledNotice, !this.uiConfig.Enablednotice)
@@ -172,7 +172,7 @@ struct Notice {
           .RowStyle()
           .onClick( ()=> {
             // 点击提示 防误触
-            this.promptAction.showToast({message: this.uiConfig.Enablebackgrounder ? $r('app.string.notice_not_close_tips') : $r('app.string.click_prompt'), duration: 2000 })
+            this.promptAction.showToast({message: $r('app.string.click_prompt'), duration: 2000 })
           })
           // 通知总开关 End
           if (this.uiConfig.Enablednotice) {
@@ -189,27 +189,23 @@ struct Notice {
                 Toggle({ type: ToggleType.Switch, isOn: $$this.uiConfig.EnabledPermanentnotice })
                   .selectedColor(this.icon_emphasize)
                   .margin({right: 12})
-                  .opacity(this.uiConfig.Enablebackgrounder ? 0.5 : 1)
-                  .hitTestBehavior(this.uiConfig.Enablebackgrounder ? HitTestMode.None : HitTestMode.Default)
+                  .opacity(1)
+                  .hitTestBehavior(HitTestMode.Default)
                   .onChange((isOn: boolean) => {
-                    if(!this.uiConfig.Enablebackgrounder) {
-                      // 显示后台通知设置 显式动画
-                      this.getUIContext()?.animateTo({
-                        duration: this.uiConfig.animationSpeed,
-                        curve: Curve.Ease
-                      }, () => {
-                        this.uiConfig.EnabledPermanentnotice = isOn
-                      })
-                    }
+                    // 显示后台通知设置 显式动画
+                    this.getUIContext()?.animateTo({
+                      duration: this.uiConfig.animationSpeed,
+                      curve: Curve.Ease
+                    }, () => {
+                      this.uiConfig.EnabledPermanentnotice = isOn
+                    })
                   })
               }
             }
             .RowStyle()
             .onClick( ()=> {
-              if(!this.uiConfig.Enablebackgrounder) {
-                // 点击提示
-                this.promptAction.showToast({message: $r('app.string.click_prompt'), duration: 2000 })
-              }
+              // 点击提示
+              this.promptAction.showToast({message: $r('app.string.click_prompt'), duration: 2000 })
             })
             // 常驻通知 End
             // 常驻状态栏 Start
@@ -242,43 +238,10 @@ struct Notice {
               this.promptAction.showToast({message: $r('app.string.click_prompt'), duration: 2000 })
             })
             // 常驻状态栏 End
-            Row() {
-              toggleRowList({
-                title: $r('app.string.coexist_notice'),
-                icons: $r('sys.symbol.forum_fill'),
-                subtitle: $r('app.string.coexist_notice_tips')
-              }) {
-                // 通知共存开关
-                Toggle({ type: ToggleType.Switch, isOn: $$this.uiConfig.EnabledCoexistNotice })
-                  .selectedColor(this.icon_emphasize)
-                  .margin({right: 12})
-                  .opacity(1)
-                  .hitTestBehavior(HitTestMode.None)
-              }
-            }
-            .RowStyle()
-            .onClick( ()=> {
-              this.getUIContext().animateTo({
-                duration: this.uiConfig.animationSpeed,
-                curve: Curve.Ease
-              }, () => {
-                this.uiConfig.EnabledCoexistNotice = !this.uiConfig.EnabledCoexistNotice
-              })
-            })
           }
         }.ColumnStyle()
         // 通知 End
         if(this.uiConfig.Enablednotice) {
-          // 常驻通知提醒 Start
-          if(this.uiConfig.Enablebackgrounder) {
-            Row() {
-              Text($r('app.string.background_notice_tips'))
-                .fontWeight(FontWeight.Normal)
-                .fontSize(15)
-            }.width('100%').justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
-          }
-          // 常驻通知提醒 End
-
          if (this.uiConfig.isShowExperimentalFunction) {
            // 流量提醒 Start
            Row() {

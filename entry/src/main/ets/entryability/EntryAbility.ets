@@ -5,8 +5,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import ClashViewModel from './ClashViewModel';
 import { AppConfig, AppState, ClashCore } from './AppState';
 import { EventHub, EventKey } from '../common/EventHub';
-import { PipManager } from '../common/utils/PipManager';
-import { ClashConfig, SocketStubService } from 'proxy_core';
+import { ClashConfig } from 'proxy_core';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { url } from '@kit.ArkTS';
 import { cardManager } from '../common/utils/CardManageUtil';
@@ -41,7 +40,6 @@ export default class EntryAbility extends UIAbility {
   private isFirstStart: boolean = true
   // 设备断点获取
   private uiContext?: UIContext;
-  private debugVpn: SocketStubService | null = null
   private onWindowSizeChange: (windowSize: window.Size) => void = (windowSize: window.Size) => {
     let widthBp: WidthBreakpoint = this.uiContext!.getWindowWidthBreakpoint();
     AppStorage.setOrCreate('currentWidthBreakpoint', widthBp);
@@ -280,9 +278,6 @@ export default class EntryAbility extends UIAbility {
         // 获取分享的包名信息(初始)
         await this.getShareData(this.want!);
 
-        // 通过主窗口UIContext创建typeNode节点
-        PipManager.getInstance().makeTypeNode(this.uiContext)
-
       } catch (err) {
         console.error(`Failed to obtain the main window. Cause code: ${err.code}, message: ${err.message}`);
       }
@@ -462,13 +457,14 @@ export default class EntryAbility extends UIAbility {
 
   /** @description 初始化Clash核心 */
   private async ClashCoreInit() {
-    const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
-    await ClashViewModel.ChangeCore(clashCore);
-    this.isChangeCore = true
-    if (clashCore != ClashCore.mihomo) {
-      let service = new SocketStubService(this.context);
-      await service.startService(Date.now());
+    const appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
+    if (appConfig && appConfig.clashCore !== ClashCore.mihomo) {
+      appConfig.clashCore = ClashCore.mihomo
+      AppStorage.setOrCreate("appConfig", appConfig)
+      cardManager.setAppConfig(appConfig)
     }
+    await ClashViewModel.ChangeCore(ClashCore.mihomo);
+    this.isChangeCore = true
     await ClashViewModel.initProfile();
     EventHub.on(EventKey.LoadClashConfig, (isPatch: boolean) => {
       ClashViewModel.loadConfig(isPatch, 'ClashCoreInit-EventKey.LoadClashConfig');
@@ -490,7 +486,7 @@ export default class EntryAbility extends UIAbility {
         });
         // let clashCore = AppStorage.get<AppConfig>("appConfig")?.clashCore;
         if (!this.isChangeCore) {
-          let result = await ClashViewModel.ChangeCore(clashCore);
+          let result = await ClashViewModel.ChangeCore(ClashCore.mihomo);
           if (result) {
             await ClashViewModel.ReStartVpn();
           }

@@ -8,7 +8,6 @@ import Appearance from "./Appearance"
 import Backup, { CloudBackup } from "./Backup"
 import Kernel from "./Kernel"
 import Notice, { CellularDataReminder } from "./Notice"
-import Backgrounder from "./Backgrounder"
 import WipeData from "./WipeData"
 import About, { AboutCollaborators, AboutXBStudio, CheckUpdate, FAQ, ThirdServices, UseGuidance } from "./About"
 import Language from "./Language"
@@ -185,12 +184,12 @@ struct Settings {
   }
 
   handleCheck(index: number) {
-    if(index == (6)) {
+    const itemSettingsData = this.settingsList[index]
+    if(itemSettingsData.name == 'WipeData') {
       // 清空应用设置弹窗
       this.resetDialogController.open()
     } else {
       // 列表项路由跳转
-      const itemSettingsData = this.settingsList[index]
       this.SettingsPageInfos.pushPathByName(itemSettingsData.name, false)
       hilog.isLoggable(0xFF00, "SettingstestTag", hilog.LogLevel.INFO);
       hilog.info(0xFF00, "SettingstestTag", itemSettingsData.name)
@@ -227,9 +226,6 @@ struct Settings {
       } else
       if (name == 'Notice') {
         Notice()
-      } else
-      if (name == 'Backgrounder') {
-        Backgrounder()
       } else
       if (name == 'WipeData') {
         WipeData()
