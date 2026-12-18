@@ -12,7 +12,7 @@ import { PromptAction } from "@kit.ArkUI";
 import { ProxyGroup } from "proxy_core/src/main/ets/models/Common";
 import { ConfigExtendedParams } from "proxy_core/src/main/ets/models/ClashConfig";
 import { EventHub, EventKey } from "../common/EventHub";
-import { AppConfig, AppState, ClashCore, getPackageInfo } from "./AppState";
+import { AppConfig, AppState, ClashCore, getPackageInfo, normalizeDelayTestUrl } from "./AppState";
 import  fs from  "@ohos.file.fs"
 import { sleep } from "./EntryAbility";
 import { ProxyItem } from "../common/datasources/ProxyData";
@@ -249,23 +249,79 @@ export class ClashViewModel {
 
 
   delayMap: Map<string, DelayInfo> = new Map()
+  /** 同一节点测速进行中时复用结果，避免卡片 800ms 定时器叠加重入 */
+  private delayTesting: Set<string> = new Set()
+  private readonly delayTestConcurrency: number = 6
+  private readonly delayTestTimeoutMs: number = 5000
+  /** HY2/TUIC 等 UDP 协议首次 QUIC 握手更慢，3s 容易误判超时 */
+  private readonly delayTestUdpTimeoutMs: number = 8000
+
+  private currentDelayTestUrl(): string {
+    let appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
+    return normalizeDelayTestUrl(appConfig?.testUrl)
+  }
+
+  private proxyTypeOf(proxyName: string): string {
+    for (let i = 0; i < this.proxyGroups.length; i++) {
+      const group = this.proxyGroups[i]
+      for (let j = 0; j < group.proxies.length; j++) {
+        if (group.proxies[j].name === proxyName) {
+          return group.proxies[j].type as string
+        }
+      }
+    }
+    return ""
+  }
+
+  private delayTimeoutOf(proxyName: string): number {
+    const type = this.proxyTypeOf(proxyName)
+    if (type === "Hysteria" || type === "Hysteria2" || type === "Tuic" || type === "WireGuard") {
+      return this.delayTestUdpTimeoutMs
+    }
+    // 类型未知时按 UDP 超时处理，避免 HY2 节点尚未入组时被 5s 截断
+    if (type === "") {
+      return this.delayTestUdpTimeoutMs
+    }
+    return this.delayTestTimeoutMs
+  }
+
+  private publishDelay(proxyName: string, delay: number): void {
+    EventHub.sendEvent(EventKey.TestDelay, { name: proxyName, delay: delay } as DelayInfo)
+    this.delayMap.set(proxyName, { name: proxyName, delay: delay } as DelayInfo)
+  }
 
   async testDelay(proxyName: string): Promise<number>{
+    if (this.delayTesting.has(proxyName)) {
+      return this.delayMap.get(proxyName)?.delay ?? 0
+    }
+    this.delayTesting.add(proxyName)
     try {
       EventHub.sendEvent(EventKey.TestDelay, { name: proxyName, delay: 0 } as DelayInfo)
-      let delay = await this.socketProxy.healthCheck(proxyName)
-
-      EventHub.sendEvent(EventKey.TestDelay, { name: proxyName, delay: delay } as DelayInfo)
-      this.delayMap.set(proxyName, { name: proxyName, delay: delay } as DelayInfo)
+      let delay = await this.socketProxy.healthCheck(proxyName, this.delayTimeoutOf(proxyName), this.currentDelayTestUrl())
+      this.publishDelay(proxyName, delay)
       return delay;
     } catch (e) {
-      ClashViewModel.promptAction.showToast({message: e.message, duration: 3000})
+      const err = e as Error
+      console.warn(`延迟测试失败 ${proxyName}: ${err.message ?? e}`)
+      this.publishDelay(proxyName, -1)
+    } finally {
+      this.delayTesting.delete(proxyName)
     }
     return -1;
   }
 
   async testAllDelay(list: ProxyItem[]): Promise<number[]>{
-    const result = await Promise.all(list.map((l)=> this.testDelay(l.name)))
+    const result: number[] = []
+    for (let i = 0; i < list.length; i++) {
+      result.push(-1)
+    }
+    for (let start = 0; start < list.length; start += this.delayTestConcurrency) {
+      const chunk = list.slice(start, start + this.delayTestConcurrency)
+      const chunkResult = await Promise.all(chunk.map((item: ProxyItem) => this.testDelay(item.name)))
+      for (let j = 0; j < chunkResult.length; j++) {
+        result[start + j] = chunkResult[j]
+      }
+    }
     let appConfig = AppStorage.get<AppConfig>("appConfig")
     if (appConfig?.proxySort === ProxySort.Delay) {
       EventHub.sendEvent(EventKey.FetchProxyGroup)
@@ -362,6 +418,7 @@ export class ClashViewModel {
         })
         return g
       })
+      this.proxyGroups = groups
       return groups
     } catch (e) {
       console.error(" 获取代理失败: ", e.stack)
@@ -616,7 +673,8 @@ export class ClashViewModel {
         "is-patch": patch,
         "is-compatible": true,
         "override-dns": clashConfig?.overrideDns,
-        "selected-map": profile?.getSelectedMap()
+        "selected-map": profile?.getSelectedMap(),
+        "test-url": normalizeDelayTestUrl(appConfig?.testUrl)
       } as ConfigExtendedParams)
       console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)
     } catch (e) {

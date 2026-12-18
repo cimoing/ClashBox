@@ -284,8 +284,11 @@ export class SocketProxyService implements IClashManager {
     let result = await this.sendMessageRequest(ClashRpcType.changeProxy,[group, name])
     return result as string
   }
-  async healthCheck(proxyName: string): Promise<number> {
-    let result = await this.sendMessageRequest(ClashRpcType.healthCheck, [proxyName, 3000])
+  async healthCheck(proxyName: string, timeout: number = 5000, testUrl: string = ""): Promise<number> {
+    let result = await this.sendMessageRequest(ClashRpcType.healthCheck, [proxyName, timeout, testUrl])
+    if (result === undefined || result === "") {
+      throw new Error("延迟测试无返回")
+    }
     let info = JSON.parse(result as string) as DelayInfo
     return info.value
   }
@@ -390,7 +393,15 @@ export class SocketProxyService implements IClashManager {
         fullMessage += chunk;
         parseMessage(fullMessage)
       })
-      const rpcTimeout = (method === ClashRpcType.downloadConfig) ? 15000 : 10000
+      let rpcTimeout = 10000
+      if (method === ClashRpcType.downloadConfig) {
+        rpcTimeout = 15000
+      } else if (method === ClashRpcType.healthCheck) {
+        const kernelTimeout = typeof params[1] === "number" ? params[1] as number : 8000
+        rpcTimeout = Math.max(12000, kernelTimeout + 5000)
+      } else if (method === ClashRpcType.healthCheckBatch) {
+        rpcTimeout = 60000
+      }
       timeoutId = setTimeout(()=>{
         if (timeout) {
           timeout = false
