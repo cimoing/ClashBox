@@ -38,6 +38,8 @@ export class SocketProxyService implements IClashManager {
   /** 切网宽限期截止时间戳：期间不把 active 打成 false，避免看门狗误重启 */
   private networkChangeGraceUntil: number = 0
   private consecutiveConnectFailures: number = 0
+  /** 本轮拒绝风暴已通知过恢复回调，成功连接或恢复结束后再允许下一次 */
+  private ipcRecoverNotified: boolean = false
   /**
    * Go IPC socket 连接被拒(Connection refused)时的全局回调,
    * 由 ClashViewModel 注册为自动重建 VPN 进程。任意 RPC(含测速)失败都会触发,
@@ -77,6 +79,7 @@ export class SocketProxyService implements IClashManager {
   /** 恢复流程结束后清掉僵死 sock 快速失败窗口，允许重新探测 */
   clearIpcRefusedCooldown(): void {
     resetIpcRefusedCooldown()
+    this.ipcRecoverNotified = false
   }
 
   /** 检测 connection refused 类错误并触发全局自愈回调（连续失败达到阈值才通知） */
@@ -92,6 +95,10 @@ export class SocketProxyService implements IClashManager {
     if (this.consecutiveConnectFailures < 3) {
       return
     }
+    if (this.ipcRecoverNotified) {
+      return
+    }
+    this.ipcRecoverNotified = true
     this.onConnectionRefused?.()
   }
 
@@ -414,6 +421,7 @@ export class SocketProxyService implements IClashManager {
       tryConnect(client, socketPath, 3, 500).then(async ()=>{
         this.active = true
         this.consecutiveConnectFailures = 0
+        this.ipcRecoverNotified = false
         client.send({ data: JSON.stringify({method, params}) });
       }).catch((e:Error)=>{
         this.consecutiveConnectFailures++
@@ -461,6 +469,9 @@ export class SocketProxyService implements IClashManager {
         return;
       }
       tryConnect(tcp, socketPath, 3, 500).then(()=>{
+        this.active = true
+        this.consecutiveConnectFailures = 0
+        this.ipcRecoverNotified = false
         tcp.send({ data: JSON.stringify({method, params}) });
         resolve(()=>{
           tcp.off('message')
@@ -470,6 +481,9 @@ export class SocketProxyService implements IClashManager {
       }).catch((e: Error)=>{
         console.log("socketProxy error", e.message)
         this.consecutiveConnectFailures++
+        if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+          this.active = false
+        }
         this.notifyConnectionRefused(e)
         reject(e)
       });

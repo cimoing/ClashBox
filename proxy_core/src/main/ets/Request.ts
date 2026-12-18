@@ -372,16 +372,25 @@ async function requestIpInfo(url: string, parser: IpInfoParser): Promise<IpInfo 
 /**
  * 查询当前 IP 信息（包含 IP 地址和国家代码）
  * 按 HTTPS 来源顺序回退：成功即返回，避免并行扇出。
- * enableIpv6=false 时跳过 IPv6 专用来源。
+ * 整次 IPv4 查询受总超时限制。enableIpv6=true 时 IPv6 与 IPv4 并行，主结果不等待 IPv6。
  * @returns IpInfo 或 null
  */
 export async function queryCurrentIpInfo(enableIpv6: boolean = true): Promise<IpInfo | null> {
   const entries = Object.entries(ipInfoSources);
+  const OVERALL_TIMEOUT_MS = 4000;
+  const startedAt = Date.now();
+  const ipv6Promise = enableIpv6 ? queryIpv6Info() : Promise.resolve(null);
+
   let result: IpInfo | null = null;
   for (let i = 0; i < entries.length; i++) {
+    const remaining = OVERALL_TIMEOUT_MS - (Date.now() - startedAt);
+    if (remaining <= 0) {
+      break;
+    }
     const url = entries[i][0];
     const parser = entries[i][1];
-    const info = await requestIpInfoFast(url, parser, 2500);
+    const perSource = remaining < 1500 ? remaining : 1500;
+    const info = await requestIpInfoFast(url, parser, perSource, perSource);
     if (info) {
       result = info;
       break;
@@ -390,7 +399,12 @@ export async function queryCurrentIpInfo(enableIpv6: boolean = true): Promise<Ip
 
   if (result) {
     if (enableIpv6) {
-      const ipv6 = await queryIpv6Info();
+      const ipv6 = await Promise.race([
+        ipv6Promise,
+        new Promise<IpInfo | null>((resolve) => {
+          setTimeout(() => resolve(null), 0);
+        })
+      ]);
       if (ipv6 && ipv6.ip) {
         result.ipv6 = ipv6.ip;
       }
@@ -414,12 +428,12 @@ async function queryIpv6Info(): Promise<IpInfo | null> {
   return null;
 }
 
-async function requestIpInfoFast(url: string, parser: IpInfoParser, timeout: number): Promise<IpInfo | null> {
+async function requestIpInfoFast(url: string, parser: IpInfoParser, timeout: number, readTimeout: number = 2000): Promise<IpInfo | null> {
   const httpRequest = http.createHttp();
   try {
     const resp = await httpRequest.request(url, {
       connectTimeout: timeout,
-      readTimeout: 2000
+      readTimeout: readTimeout
     });
     if (resp.responseCode !== 200) {
       return null;

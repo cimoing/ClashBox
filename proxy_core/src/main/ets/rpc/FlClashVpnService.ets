@@ -32,7 +32,11 @@ import { getHome, getProfilePath } from '../appPath';
 import { ClashConfig, Tun, UpdateConfigParams } from '../models/ClashConfig';
 import { readFile, readFileUri, readText } from '../fileUtils';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
-import { fileIo } from '@kit.CoreFileKit';
+
+/** Go SocketHook 等待 protect 的上限，见 lib_linux.go */
+const PROTECT_GO_WAIT_MS = 5000
+/** 应用层重试预算，留出余量避免踩到 Go 超时后的 fd 复用窗口 */
+const PROTECT_RETRY_BUDGET_MS = 4000
 
 export interface AccessControl {
   mode: string
@@ -263,22 +267,18 @@ export class FlClashVpnService extends CommonVpnService {
     try {
       let json = JSON.parse(element) as RpcResult
       let fd = JSON.parse(json.result as string) as Fd
-      this.protectWithRetry(fd.value, 4).then(() => {
+      const startedAt = Date.now()
+      this.protectWithRetry(fd.value, 4, startedAt + PROTECT_RETRY_BUDGET_MS).then(() => {
+        // 超过 Go 5s 等待后再 setFdMap / protect 可能打到已复用的 fd
+        if (Date.now() - startedAt >= PROTECT_GO_WAIT_MS) {
+          console.warn("ClashVPN protect succeeded after Go wait window, skip setFdMap id=" + fd.id)
+          return
+        }
         setFdMap(fd.id)
       }).catch((protectErr: Error) => {
-        // 重试仍失败：关闭出站 fd，避免内核 5s 超时后未保护拨号打回 TUN。
-        // 随后仍 setFdMap 解除 Go 等待，使该次连接尽快失败而非回环。
-        console.error("ClashVPN protect failed after retry, closing fd.id=" + fd.id, protectErr.message, element)
-        try {
-          fileIo.closeSync(fd.value)
-        } catch (closeErr) {
-          console.warn(`ClashVPN close unprotected fd=${fd.value} failed: ${(closeErr as Error).message}`)
-        }
-        try {
-          setFdMap(fd.id)
-        } catch (mapErr) {
-          console.warn(`ClashVPN setFdMap after protect fail id=${fd.id}: ${(mapErr as Error).message}`)
-        }
+        // 失败不关闭 Go 仍持有的 fd，也不 setFdMap 伪装 protect 成功。
+        // Go 侧等待超时后仍可能继续拨号；根治需内核在超时后放弃该次连接。
+        console.error("ClashVPN protect failed after retry, skip setFdMap for fd.id=" + fd.id, protectErr.message, element)
       })
     } catch (e) {
       console.error("ClashVPN message parse error", (e as Error).message, element)
@@ -297,20 +297,39 @@ export class FlClashVpnService extends CommonVpnService {
   }
 
   /**
-   * protect 带重试：后台 Extension 进程受限时 vpnConnection.protect 可能偶发失败，
-   * 失败重试可避免出站 fd 未保护导致流量回环（直连断网）
+   * protect 带重试：后台 Extension 进程受限时 vpnConnection.protect 可能偶发失败。
+   * 整段重试受 deadline 限制，必须在 Go SocketHook 5s 等待窗口内结束。
    */
-  private async protectWithRetry(fd: number, retries: number): Promise<void> {
+  private async protectWithRetry(fd: number, retries: number, deadlineAt: number): Promise<void> {
     let lastErr: Error | undefined = undefined
     for (let i = 0; i < retries; i++) {
+      const remaining = deadlineAt - Date.now()
+      if (remaining <= 0) {
+        throw lastErr ?? new Error('protect deadline exceeded')
+      }
+      let timerId: number = -1
       try {
-        await this.protect(fd)
+        await Promise.race([
+          this.protect(fd),
+          new Promise<void>((_, reject) => {
+            timerId = setTimeout(() => {
+              reject(new Error('protect timeout'))
+            }, remaining)
+          })
+        ])
         return
       } catch (e) {
         lastErr = e as Error
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 100)
-        })
+        const sleepMs = Math.min(100, Math.max(0, deadlineAt - Date.now()))
+        if (sleepMs > 0 && i < retries - 1) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, sleepMs)
+          })
+        }
+      } finally {
+        if (timerId >= 0) {
+          clearTimeout(timerId)
+        }
       }
     }
     throw lastErr ?? new Error('protect failed')

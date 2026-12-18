@@ -51,24 +51,34 @@ export class ClashViewModel {
     await this.initGeoIp()
   }
 
-  /** IPC 连续 Connection refused 时重建 VPN；与看门狗共用 ReStartVpn 互斥/冷却 */
+  /** IPC 连续 Connection refused 时重建 VPN；ChangeCore 与 ReStartVpn 共用进行中标志 */
   async recoverVpnAfterIpcRefuse() {
     if (!this.vpnStarted) {
       return
     }
-    if (this.restartVpnInFlight) {
+    if (this.recoverVpnInFlight || this.restartVpnInFlight) {
       return
     }
     if (this.socketProxy.isInNetworkChangeGrace()) {
       return
     }
+    const now = Date.now()
+    if (now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
+      console.warn(`recoverVpnAfterIpcRefuse skipped: cooldown ${this.restartVpnCooldownMs}ms`)
+      return
+    }
+    this.recoverVpnInFlight = true
     console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
-    this.socketProxy.active = true
     this.socketProxy.offlineTime.push(Date.now())
-    const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
-    const result = await this.ChangeCore(clashCore)
-    if (result) {
-      await this.ReStartVpn()
+    try {
+      const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
+      const result = await this.ChangeCore(clashCore)
+      if (result) {
+        await this.ReStartVpn()
+      }
+    } finally {
+      this.recoverVpnInFlight = false
+      this.socketProxy.clearIpcRefusedCooldown()
     }
   }
   // 添加配置 url
@@ -281,7 +291,8 @@ export class ClashViewModel {
     return await this.socketProxy.queryProviders()
   }
   async checkIpInfo(){
-    return await this.socketProxy.checkIpInfo()
+    // 首页只展示 IPv4 与国家，不查询 IPv6 专用来源
+    return await this.socketProxy.checkIpInfo(false)
   }
   async queryProviders(){
     return this.socketProxy.queryProviders()
@@ -434,11 +445,12 @@ export class ClashViewModel {
   }
   /** 防止看门狗/多路 Connection refused 叠加重启 */
   private restartVpnInFlight: boolean = false
+  private recoverVpnInFlight: boolean = false
   private lastRestartVpnAt: number = 0
   private readonly restartVpnCooldownMs: number = 12000
 
   isRestartingVpn(): boolean {
-    return this.restartVpnInFlight
+    return this.restartVpnInFlight || this.recoverVpnInFlight
   }
 
   async ReStartVpn(){
