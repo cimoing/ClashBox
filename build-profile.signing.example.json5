@@ -1,0 +1,31 @@
+// 示例：把下列对象合并进根目录 build-profile.json5 的 app.signingConfigs。
+// products 里已预留 "signingConfig": "debug" / "release"，名称必须一致。
+// 切勿把填好口令的文件提交到 git。
+[
+  {
+    "name": "debug",
+    "type": "HarmonyOS",
+    "material": {
+      "certpath": "/ABS/PATH/to/debug.cer",
+      "keyAlias": "debugKey",
+      "keyPassword": "YOUR_DEBUG_KEY_PASSWORD",
+      "profile": "/ABS/PATH/to/debug.p7b",
+      "signAlg": "SHA256withECDSA",
+      "storeFile": "/ABS/PATH/to/debug.p12",
+      "storePassword": "YOUR_DEBUG_STORE_PASSWORD"
+    }
+  },
+  {
+    "name": "release",
+    "type": "HarmonyOS",
+    "material": {
+      "certpath": "/ABS/PATH/to/release.cer",
+      "keyAlias": "releaseKey",
+      "keyPassword": "YOUR_RELEASE_KEY_PASSWORD",
+      "profile": "/ABS/PATH/to/release.p7b",
+      "signAlg": "SHA256withECDSA",
+      "storeFile": "/ABS/PATH/to/release.p12",
+      "storePassword": "YOUR_RELEASE_STORE_PASSWORD"
+    }
+  }
+]

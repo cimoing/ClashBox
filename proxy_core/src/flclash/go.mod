@@ -2,8 +2,8 @@ module core
 
 go 1.20
 
-replace github.com/metacubex/mihomo => ./core
-
+// 不再 replace 到 ./core：该路径曾误挂载无关的 Python「mihomo」仓库，无法重编 libflclash.so。
+// 运行时使用 proxy_core/libs/**/libflclash.so。本地重编见 CORE_SOURCE.md。
 replace github.com/metacubex/gvisor => ./gvisor-ohos
 
 require (

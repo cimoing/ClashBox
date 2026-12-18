@@ -32,6 +32,14 @@ export CGO_LDFLAGS=" --sysroot=$OHOS_NATIVE_HOME/sysroot --target=$target-linux-
 sourceFile="./"
 outputFile="libflclash.so"
 
+# 本地重编需要 OHOS 适配的 mihomo 源码在 ./core，并在 go.mod 恢复
+# replace github.com/metacubex/mihomo => ./core。详见 CORE_SOURCE.md。
+if [ ! -f "./core/go.mod" ]; then
+  echo "error: missing ./core (OHOS-patched mihomo). See CORE_SOURCE.md"
+  echo "runtime continues to use prebuilt proxy_core/libs/*/libflclash.so"
+  exit 1
+fi
+
 # 构建命令，生成共享库
 /Volumes/codes/git/go-ohos/bin/go  build -tlsmodegd  -buildmode c-shared -tags "ohos with_gvisor"   -gcflags="all=-N -l" -o $outputFile $sourceFile
 
