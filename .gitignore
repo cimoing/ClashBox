@@ -28,3 +28,8 @@ proxy_core/src/flclash/libflclash.so
 run.sh
 internalTesting
 profiler
+# 本地签名材料 / 覆写（含口令），禁止入库
+build-profile.signing.json5
+**/material/
+# 可选：本地检出的 OHOS 适配 mihomo 源码（见 proxy_core/src/flclash/CORE_SOURCE.md）
+/proxy_core/src/flclash/core/

@@ -26,6 +26,12 @@ $env:CGO_LDFLAGS = "-extld=$env:LD --sysroot=$OHOS_NATIVE_HOME/sysroot --target=
 
 $sourceFile = "./"
 $outputFile = "libflclash.so"
+# 本地重编需要 OHOS 适配 mihomo 于 ./core，并恢复 go.mod replace。见 CORE_SOURCE.md
+if (-Not (Test-Path -Path "$PSScriptRoot\core\go.mod")) {
+    Write-Host "error: missing ./core (OHOS-patched mihomo). See CORE_SOURCE.md"
+    Write-Host "runtime continues to use prebuilt proxy_core/libs/*/libflclash.so"
+    exit 1
+}
 # 压缩so
 # -trimpath -ldflags="-s -w"
 G:\git\golang_go\bin\go build -tlsmodegd -buildmode c-shared -tags  "foss cmfa with_gvisor ohos"  -v -o $outputFile $sourceFile 
