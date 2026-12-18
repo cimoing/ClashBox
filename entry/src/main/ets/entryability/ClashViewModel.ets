@@ -601,13 +601,13 @@ export class ClashViewModel {
     EventHub.sendEvent(EventKey.StartLog, appConfig?.enableLogger)
     await this.loadConfig(false, 'initProfile')
     EventHub.sendEvent(EventKey.FetchProxyGroup)
-    console.error("ClashViewModel.initProfile 初始化成功");
+    console.info("ClashViewModel.initProfile 初始化成功");
   }
 
   proxyGroups :ProxyGroup[] = []
 
   async loadConfig(patch: boolean = true, name?: string) {
-    console.error(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置开始加载`)
+    console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置开始加载`)
     let appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
     let clashConfig = AppStorage.get<ClashConfig>("clashConfig") || cardManager.getClashConfig()
     const profile = await this.profileRepo.query(appConfig?.currentProfileId)
@@ -618,7 +618,7 @@ export class ClashViewModel {
         "override-dns": clashConfig?.overrideDns,
         "selected-map": profile?.getSelectedMap()
       } as ConfigExtendedParams)
-      console.log(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配加载成功`)
+      console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)
     } catch (e) {
       console.error('ClashViewModel.loadConfig 配置加载失败：', e)
     }

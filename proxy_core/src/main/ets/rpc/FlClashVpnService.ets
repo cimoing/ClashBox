@@ -251,9 +251,9 @@ export class FlClashVpnService extends CommonVpnService {
       }
     })
     const socketPath = this.context?.filesDir + '/clash_go.sock'
-    console.error("ClashVPN connect", tunFd)
+    console.info("ClashVPN connect start", tunFd)
     tcp.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
-      console.error("ClashVPN connect", tunFd)
+      console.info("ClashVPN connect ok", tunFd)
       tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) });
     }).catch((e: Error) => {
       console.error("ClashVPN  error ", e.message, e)

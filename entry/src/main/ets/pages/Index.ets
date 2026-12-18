@@ -387,7 +387,7 @@ struct Index {
       onWillAppear: () => {
         // 启用背景模糊
         this.isEnableIndexForegroundBlur = true
-        console.error(`Update Index isShowWelcome：${this.isShowWelcome} showUpdateLog: ${this.showUpdateLog}`)
+        console.debug(`Update Index isShowWelcome：${this.isShowWelcome} showUpdateLog: ${this.showUpdateLog}`)
       },
       onDisappear: async () => {
         // 重置设置状态
@@ -660,7 +660,7 @@ struct Index {
   async fetchProfiles(isFirst: boolean = false) {
     console.debug(`Config #fetchProfiles 开始获取配置`)
     const profiles = await ClashViewModel.getProfiles()
-    console.error(`Config #fetchProfiles 配置已获取：${JSON.stringify(profiles)}`)
+    console.debug(`Config #fetchProfiles 配置已获取：${JSON.stringify(profiles)}`)
     this.configList = profiles.map((d) => {
       const timeGap = convertMillisecondsToTimeGap(d.autoUpdateDuration)
       return {
@@ -887,7 +887,7 @@ struct Index {
     const packageInfo = await getPackageInfo()
     AppState.versionCode = packageInfo.versionCode
     AppState.versionName = packageInfo.versionName
-    console.error(`Update 历史应用版本：${this.uiConfig.oldVersionCode} 当前应用版本：${AppState.versionCode}`)
+    console.info(`Update 历史应用版本：${this.uiConfig.oldVersionCode} 当前应用版本：${AppState.versionCode}`)
 
     if (this.uiConfig.oldVersionCode !== AppState.versionCode) {
       this.isEnableIndexForegroundBlur = true

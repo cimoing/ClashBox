@@ -15,12 +15,12 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
   async onCreate(want: Want) {
     try {
       let requestId = want.parameters?.["requestId"] as number
-      console.log("ClashBox", `启用核心 mihomo`);
+      console.info("ClashBox", `启用核心 mihomo`);
       this.clashStubService = new SocketStubService(this.context)
       await this.clashStubService.startService(requestId)
-      console.log("ClashBox", `启用核心 mihomo 成功`);
+      console.info("ClashBox", `启用核心 mihomo 成功`);
     } catch (e) {
-      console.log("ClashBox", `启用VPN失败 ${e.message} ${e.stack}`);
+      console.error("ClashBox", `启用VPN失败 ${e.message} ${e.stack}`);
     }
   }
   async lockVpn(local: number){
@@ -29,7 +29,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     writeFile(lockPath, encoder.encodeInto(local + ""))
   }
   onDestroy(){
-    console.log("ClashBox", `后台vpn服务(ClashVpnAbility) 退出`);
+    console.info("ClashBox", `后台vpn服务(ClashVpnAbility) 退出`);
     this.clashStubService?.stopVpn();
     let lockPath = this.context.filesDir + '/vpn_ipc.lock';
     fs.unlinkSync(lockPath)

@@ -66,10 +66,10 @@ export abstract class CommonVpnService{
     try {
       this.vpnConnection = vpnExtension.createVpnConnection(this.context as common.VpnExtensionContext);
       tunFd = await this.vpnConnection.create(config)
-      console.log("ClashVPN", `获取tunFd: ${tunFd}`)
+      console.info("ClashVPN", `获取tunFd: ${tunFd}`)
       return tunFd;
     } catch (error) {
-      console.log("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
+      console.error("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
       this.vpnConnection?.destroy()
       return -1
     }

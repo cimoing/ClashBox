@@ -228,7 +228,7 @@ export struct Welcome {
     setTimeout(() => {
       this.showUpdateLog = true
       this.isShowWelcome = true
-      console.error(`Update WelcomePage isShowWelcome：${this.isShowWelcome} showUpdateLog: ${this.showUpdateLog}`)
+      console.debug(`Update WelcomePage isShowWelcome：${this.isShowWelcome} showUpdateLog: ${this.showUpdateLog}`)
     }, 500)
   }
 
