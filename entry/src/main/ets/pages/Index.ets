@@ -897,7 +897,7 @@ struct Index {
 
     Xb_AnimationStyle.setContext(this.UIContext)
     if (this.apiVersionEnable) {
-      // 需要确保兼容最低API版本(17)
+      // 需要确保兼容最低API版本(22)
       holdingHandleUtil.setContext(this.UIContext)
     }
   }
