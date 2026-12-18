@@ -473,8 +473,15 @@ export default class EntryAbility extends UIAbility {
     EventHub.on(EventKey.LoadClashConfig, (isPatch: boolean) => {
       ClashViewModel.loadConfig(isPatch, 'ClashCoreInit-EventKey.LoadClashConfig');
     });
-    // 监测vpn服务是否被回收，并且重新启动
+    // 监测vpn服务是否被回收，并且重新启动。
+    // 切网宽限期内跳过：网络切换会导致瞬时 RPC 失败，整段重启易触发 TUN/IPC 竞态崩溃。
     setInterval(async () => {
+      if (ClashViewModel.socketProxy.isInNetworkChangeGrace()) {
+        return
+      }
+      if (ClashViewModel.isRestartingVpn()) {
+        return
+      }
       if (!ClashViewModel.socketProxy.active) {
         ClashViewModel.socketProxy.active = true;
         ClashViewModel.socketProxy.offlineTime.push(Date.now());

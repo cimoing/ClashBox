@@ -12,6 +12,7 @@ import { checkIp, queryCurrentIpInfo, flushHttpConnections } from '../Request';
 import { Fd, ParseProxyGroup, VpnOptions } from './FlClashVpnService';
 import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
+import { NetworkChangeMonitor } from './NetworkChangeMonitor';
 
 interface DelayInfo{
   name: string
@@ -33,6 +34,10 @@ export class SocketProxyService implements IClashManager {
   active: boolean = false
   @Trace offlineTime: number[] = []
   private textDecoder: util.TextDecoder = new util.TextDecoder()
+  private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
+  /** 切网宽限期截止时间戳：期间不把 active 打成 false，避免看门狗误重启 */
+  private networkChangeGraceUntil: number = 0
+  private consecutiveConnectFailures: number = 0
   /**
    * Go IPC socket 连接被拒(Connection refused)时的全局回调,
    * 由 ClashViewModel 注册为自动重建 VPN 进程。任意 RPC(含测速)失败都会触发,
@@ -42,10 +47,44 @@ export class SocketProxyService implements IClashManager {
 
   init(context: common.Context) {
     this.context = context
+    this.networkMonitor.start(async () => {
+      await this.onNetworkChanged()
+    })
+  }
+
+  /**
+   * 切网：只进入看门狗宽限期，并尽量刷新网卡邻居表。
+   * DNS / closeConnections 由 VPN 扩展进程内 FlClashVpnService 经 NAPI 直接处理，
+   * 避免 UI↔内核双通道重复 RPC（sock 抖动时更容易打满连接重试）。
+   */
+  private async onNetworkChanged(): Promise<void> {
+    this.networkChangeGraceUntil = Date.now() + 5000
+    this.consecutiveConnectFailures = 0
+    // 切网瞬间 RPC 可能失败，但进程通常仍活着；保持 active 以免误重启
+    this.active = true
+    console.info('SocketProxyService network changed, enter grace (DNS/conn refresh on VPN side)')
+    try {
+      await this.setNetIpMacInfo()
+    } catch (e) {
+      console.warn(`SocketProxyService setNetIpMacInfo on net change: ${(e as Error).message}`)
+    }
+  }
+
+  isInNetworkChangeGrace(): boolean {
+    return Date.now() < this.networkChangeGraceUntil
+  }
+
+  /** 恢复流程结束后清掉僵死 sock 快速失败窗口，允许重新探测 */
+  clearIpcRefusedCooldown(): void {
+    resetIpcRefusedCooldown()
   }
 
   /** 检测 connection refused 类错误并触发全局自愈回调 */
   private notifyConnectionRefused(e: Error): void {
+    if (this.isInNetworkChangeGrace()) {
+      console.warn('SocketProxyService skip connection-refused recovery during network change grace')
+      return
+    }
     const msg = e?.message ?? String(e)
     if (msg.includes('Connection refused') || msg.includes('VPN服务未启动')) {
       this.onConnectionRefused?.()
@@ -370,9 +409,14 @@ export class SocketProxyService implements IClashManager {
       }
       tryConnect(client, socketPath, 3, 500).then(async ()=>{
         this.active = true
+        this.consecutiveConnectFailures = 0
         client.send({ data: JSON.stringify({method, params}) });
       }).catch((e:Error)=>{
-        this.active = false
+        this.consecutiveConnectFailures++
+        // 切网宽限期内或偶发失败不立刻判死，避免看门狗叠加 TUN 启停竞态
+        if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+          this.active = false
+        }
         this.notifyConnectionRefused(e)
         reject(e)
       });
@@ -428,12 +472,28 @@ export class SocketProxyService implements IClashManager {
   }
 }
 
+/** 僵死 sock（文件在、无人 listen）时的快速失败窗口，合并多路 RPC 的重试风暴 */
+let ipcRefusedUntil = 0
+const IPC_REFUSED_COOLDOWN_MS = 2000
+/** 同时进行的 LocalSocket connect 上限，避免 EAWorkers 打满 */
+let connectInFlight = 0
+const MAX_CONNECT_IN_FLIGHT = 2
+
+function markIpcRefused(): void {
+  ipcRefusedUntil = Date.now() + IPC_REFUSED_COOLDOWN_MS
+}
+
+function resetIpcRefusedCooldown(): void {
+  ipcRefusedUntil = 0
+}
+
+function isIpcRefusedCooldown(): boolean {
+  return Date.now() < ipcRefusedUntil
+}
+
 /**
- * 带重试的 socket 连接，解决启动时 socket 文件已存在但服务端尚未 listen 的竞态问题
- * @param client  LocalSocket 实例
- * @param socketPath  Unix socket 路径
- * @param retries  最大重试次数
- * @param delayMs  每次重试间隔（毫秒）
+ * 带重试的 socket 连接，解决启动时 socket 文件已存在但服务端尚未 listen 的竞态问题。
+ * 一旦判定 Connection refused，进入短冷却：后续调用快速失败，不再各自重试 3 次。
  */
 async function tryConnect(
   client: socket.LocalSocket,
@@ -441,25 +501,46 @@ async function tryConnect(
   retries: number,
   delayMs: number
 ): Promise<void> {
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      await new Promise<void>((resolve, reject) => {
-        client.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
-          resolve();
-        }).catch((e: Error) => {
-          reject(e);
+  if (isIpcRefusedCooldown()) {
+    throw new Error('Connection refused')
+  }
+  while (connectInFlight >= MAX_CONNECT_IN_FLIGHT) {
+    if (isIpcRefusedCooldown()) {
+      throw new Error('Connection refused')
+    }
+    await new Promise<void>((r: Function) => { setTimeout(r, 40); })
+  }
+  connectInFlight++
+  try {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      if (isIpcRefusedCooldown()) {
+        throw new Error('Connection refused')
+      }
+      try {
+        await new Promise<void>((resolve, reject) => {
+          client.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
+            resolve();
+          }).catch((e: Error) => {
+            reject(e);
+          });
         });
-      });
-      return; // 连接成功
-    } catch (e) {
-      const errMsg = (e as Error).message;
-      if (attempt < retries && errMsg === "Connection refused") {
-        console.warn(`tryConnect 第 ${attempt} 次连接被拒，${delayMs}ms 后重试 (path=${socketPath})`);
-        await new Promise<void>((r: Function) => { setTimeout(r, delayMs); });
-      } else {
-        throw e as Error; // 最后一次或非 Connection refused 错误，直接抛出
+        resetIpcRefusedCooldown()
+        return
+      } catch (e) {
+        const errMsg = (e as Error).message;
+        if (errMsg === 'Connection refused') {
+          if (attempt < retries) {
+            console.warn(`tryConnect 第 ${attempt} 次连接被拒，${delayMs}ms 后重试 (path=${socketPath})`);
+            await new Promise<void>((r: Function) => { setTimeout(r, delayMs); });
+            continue
+          }
+          markIpcRefused()
+        }
+        throw e as Error
       }
     }
+  } finally {
+    connectInFlight--
   }
 }
 
