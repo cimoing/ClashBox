@@ -1025,6 +1025,10 @@
       "value": "不建议关闭"
     },
     {
+      "name": "permanent_notice_running",
+      "value": "代理运行中"
+    },
+    {
       "name": "cellular_data_reminder",
       "value": "流量提醒"
     },

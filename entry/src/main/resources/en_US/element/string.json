@@ -1013,6 +1013,10 @@
       "value": "Not recommended to close"
     },
     {
+      "name": "permanent_notice_running",
+      "value": "Proxy running"
+    },
+    {
       "name": "cellular_data_reminder",
       "value": "CellularData Reminder"
     },

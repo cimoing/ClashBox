@@ -156,7 +156,6 @@ struct Index {
   // 所有子组件在容器内的对齐方式
   @Provide('stackAlignContentAlignment') stackAlignContentAlignment: Alignment = Alignment.BottomEnd
   @StorageLink('clashConfig') /*@Watch('switchMode')*/clashConfig: ClashConfig = new ClashConfig()
-  @StorageProp("appFlowingState") appFlowingState: AppFlowingState = new AppFlowingState()
   // 欢迎页面栈
   @Provide('WelcomeNavPathStack') welcomePageInfos: NavPathStack = new NavPathStack()
   // 主页面栈
@@ -203,8 +202,6 @@ struct Index {
   @Provide curOffsetRemain: number = 0
   // 恢复时刻
   @Provide theRestoreTime: number = 0
-  // 通知更新任务id
-  @State updateNoticeJob: number = 0
   // 暂停时刻
   @Provide thePauseTime: number = 0
   // 流量任务id
@@ -969,13 +966,11 @@ struct Index {
       // 发布常驻通知(默认为当未启用长时后台运行时)
       if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice && (!this.uiConfig.Enablebackgrounder || this.uiConfig.EnabledCoexistNotice)) {
         this.noticeJob = Date.now()
-        let up = '0'
-        let down = '0'
         try {
           Xb_NotificationUtils.publishTextNotification(this.context,
             {
               title: `${this.appConfig.currentProxyName ?? 'ClashBox'}`,
-              text: `${up}/s ↑ ${down}/s ↓`,
+              text: getResourceString($r('app.string.permanent_notice_running'), this),
             },
             this.uiConfig.EnabledStatusNotice ? notificationManager.SlotType.SERVICE_INFORMATION :
               notificationManager.SlotType.CONTENT_INFORMATION,
@@ -985,25 +980,6 @@ struct Index {
         } catch (err) {
           hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}发布错误: ${err} `);
         }
-        // 更新通知
-        this.updateNoticeJob = setInterval(async () => {
-          up = this.appFlowingState.traffics.getLast()?.up?.toString() ?? "0"
-          down = this.appFlowingState.traffics.getLast()?.down?.toString() ?? "0"
-          hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}更新文本: ${up}/s ↑ ${down}/s ↓ `);
-          try {
-            Xb_NotificationUtils.updateTextNotification(
-              this.noticeJob,
-              {
-                title: `${this.appConfig.currentProxyName ?? 'ClashBox'}`,
-                text: `${up}/s ↑ ${down}/s ↓`,
-              },
-              this.uiConfig.EnabledStatusNotice ? notificationManager.SlotType.SERVICE_INFORMATION :
-                notificationManager.SlotType.CONTENT_INFORMATION, // 服务提醒类型 -> LEVEL_HIGH; CONTENT_INFORMATION -> LEVEL_MIN
-            )
-          } catch (err) {
-            hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}更新错误: ${err} `);
-          }
-        }, 1500)
       }
       // 发布模拟下载通知
       if (this.uiConfig.backgroundDownModel && this.uiConfig.Enablednotice) {
@@ -1046,7 +1022,6 @@ struct Index {
       // 取消通知
       if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
         Xb_NotificationUtils.cancelNotification(this.noticeJob)
-        clearInterval(this.updateNoticeJob)
       }
       // 关闭实况窗
       LiveViewUtil.stopLiveView().then((result) => {
@@ -1177,7 +1152,6 @@ struct Index {
     // 取消通知
     if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
       Xb_NotificationUtils.cancelNotification(this.noticeJob)
-      clearInterval(this.updateNoticeJob)
     }
     // 纪录软件关闭时间
     this.uiConfig.useTime = new Date().getTime()

@@ -1013,6 +1013,10 @@
       "value": "不建議關閉"
     },
     {
+      "name": "permanent_notice_running",
+      "value": "代理執行中"
+    },
+    {
       "name": "cellular_data_reminder",
       "value": "流量提醒"
     },

@@ -3,15 +3,16 @@ import { backgroundTaskManager } from "@kit.BackgroundTasksKit";
 import { notificationManager } from "@kit.NotificationKit";
 import { BusinessError } from "@kit.BasicServicesKit";
 import { hilog } from "@kit.PerformanceAnalysisKit";
-import { AppConfig, AppFlowingState } from "../../entryability/AppState";
+import { AppConfig } from "../../entryability/AppState";
 
 /**
  * 长时后台下载服务
- * 负责展示持续的下载进度通知（例如 VPN 流量监控）
+ * 负责维持数据传输长时任务，并刷新不含速率的进度通知
  */
 export class BackgroundDownService {
   private notificationId?: number = undefined;
   private noticeTimer?: number;
+  private hostContext?: Context;
 
   /**
    * 启动后台任务与通知
@@ -28,14 +29,15 @@ export class BackgroundDownService {
       return;
     }
 
+    this.hostContext = context;
     this.notificationId = id;
 
     clearInterval(this.noticeTimer);
-    await this.updateTraffic();
+    await this.updateNotice();
 
-    // 定期更新通知内容
+    // 定期刷新进度，避免数据传输长时任务因超时被取消
     this.noticeTimer = setInterval(async () => {
-      await this.updateTraffic();
+      await this.updateNotice();
     }, 10000);
 
     hilog.info(0xFF00, "BackgroundDownService", "后台长时任务已启动");
@@ -49,6 +51,7 @@ export class BackgroundDownService {
     this.noticeTimer = undefined;
 
     this.notificationId = undefined;
+    this.hostContext = undefined;
     hilog.info(0xFF00, "BackgroundDownService", "准备停止后台任务");
 
     try {
@@ -64,26 +67,19 @@ export class BackgroundDownService {
   }
 
   /**
-   * 定时更新下载进度通知
+   * 定时刷新下载进度通知。文案不含速率，进度仍需更新以维持长时任务。
    */
-  async updateTraffic(): Promise<void> {
+  async updateNotice(): Promise<void> {
     try {
       const appConfig: AppConfig =
         AppStorage.get<AppConfig>("appConfig") ?? new AppConfig();
-      const appFlowingState: AppFlowingState =
-        AppStorage.get<AppFlowingState>("appFlowingState") ?? new AppFlowingState();
-
-      const lastTraffic = appFlowingState.traffics.getLast?.();
-      const downSpeed = lastTraffic?.down?.toString() ?? "0";
-      const upSpeed = lastTraffic?.up?.toString() ?? "0";
-
-      const message = `${upSpeed}/s ↑ ${downSpeed}/s ↓`;
       const proxyName = appConfig.currentProxyName ?? "ClashBox";
+      const message = this.readRunningText();
 
       hilog.info(
         0xFF00,
         "BackgroundDownService",
-        `updateTraffic -> ${message}`
+        `updateNotice -> ${message}`
       );
 
       if (this.notificationId) {
@@ -93,9 +89,25 @@ export class BackgroundDownService {
       hilog.error(
         0xFF00,
         "BackgroundDownService",
-        `updateTraffic 异常: ${JSON.stringify(err)}`
+        `updateNotice 异常: ${JSON.stringify(err)}`
       );
     }
+  }
+
+  private readRunningText(): string {
+    try {
+      const text = this.hostContext?.resourceManager.getStringSync($r("app.string.permanent_notice_running").id);
+      if (text) {
+        return text;
+      }
+    } catch (err) {
+      hilog.error(
+        0xFF00,
+        "BackgroundDownService",
+        `读取通知文案失败: ${JSON.stringify(err)}`
+      );
+    }
+    return "代理运行中";
   }
 
   /**

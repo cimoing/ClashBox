@@ -5,7 +5,6 @@ import { backgroundTaskManager } from "@kit.BackgroundTasksKit";
 import { notificationManager } from "@kit.NotificationKit";
 import { BusinessError } from "@kit.BasicServicesKit";
 import { http } from "@kit.NetworkKit";
-import { AppFlowingState, AppState } from "../../entryability/AppState";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 import { geoLocationManager } from "@kit.LocationKit";
 
@@ -64,18 +63,13 @@ export class BackgroundLocateService {
 
   // 不可用
   updateProcess(id: number, message: string) {
-    // 副文本赋值
-    const appFlowingState: AppFlowingState = AppStorage.get<AppFlowingState>("appFlowingState") ?? new AppFlowingState()
-    const now = appFlowingState.traffics.getLast()?.down?.toString()
-    const result = appFlowingState.traffics.getLast()?.up?.toString()
-    const newContent = `${result} ↑\t${now} ↓`
     notificationManager.isSupportTemplate('downloadTemplate').then((data:boolean) => {
       hilog.info(0xFF00, 'BackgroundLocateService', '当前设备支持下载进度条模板')
 
       const downLoadTemplate: notificationManager.NotificationTemplate = {
         name: 'downloadTemplate', // 当前只支持downloadTemplate，保持不变
         data: {
-          title: newContent, // 必填。
+          title: message, // 必填。
           fileName: message, // 必填。
           progressValue: (Math.random() * 100), // 应用更新进度值，自定义
         }
