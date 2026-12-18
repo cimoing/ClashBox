@@ -67,8 +67,7 @@ export class ClashViewModel {
     console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
     this.socketProxy.offlineTime.push(Date.now())
     try {
-      const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
-      const result = await this.ChangeCore(clashCore)
+      const result = await this.ChangeCore(ClashCore.mihomo)
       if (result) {
         await this.ReStartVpn(true)
       }
