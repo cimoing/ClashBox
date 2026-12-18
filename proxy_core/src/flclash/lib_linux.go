@@ -63,17 +63,17 @@ type Fd struct {
 }
 
 var (
-	tunListener   *sing_tun.Listener
-	fdMap         FdMap
-	fdWaitMap     FdWaitMap
-	fdCounter     int64 = 0
-	counter       int64 = 0
-	processMap    ProcessMap
-	tunLock       sync.Mutex
-	runTime       *time.Time
-	errBlocked    = errors.New("blocked")
-	keepaliveStop chan struct{}
-	keepaliveMu   sync.Mutex
+	tunListener      *sing_tun.Listener
+	fdMap            FdMap
+	fdWaitMap        FdWaitMap
+	fdCounter        int64 = 0
+	counter          int64 = 0
+	processMap       ProcessMap
+	tunLock          sync.Mutex
+	runTime          *time.Time
+	errBlocked       = errors.New("blocked")
+	keepaliveStop    chan struct{}
+	keepaliveOnce    sync.Once
 )
 
 func (cm *ProcessMap) Store(key int64, value string) {
@@ -109,23 +109,8 @@ func StartTUN(fd int, markSocket func(Fd)) {
 	go func() {
 		tunLock.Lock()
 		defer tunLock.Unlock()
-		if currentConfig == nil || currentConfig.General == nil {
-			log.Errorln("[TUN] StartTUN aborted: currentConfig is nil")
-			return
-		}
-		// 切网/看门狗重启时，旧 TUN 可能尚未关闭；先关再开，避免双 Listener 竞态
-		if tunListener != nil {
-			_ = tunListener.Close()
-			tunListener = nil
-		}
 		f := int(fd)
-		listener, err := t.Start(f, currentConfig.General.Tun.Device, currentConfig.General.Tun.Stack, currentConfig.General.Tun.DNSHijack)
-		if err != nil {
-			log.Errorln("[TUN] StartTUN failed: %v", err)
-			tunListener = nil
-			return
-		}
-		tunListener = listener
+		tunListener, _ = t.Start(f, currentConfig.General.Tun.Device, currentConfig.General.Tun.Stack, currentConfig.General.Tun.DNSHijack)
 		if tunListener != nil {
 			log.Infoln("TUN address: %v", tunListener.Address())
 		}
@@ -137,46 +122,49 @@ func StartTUN(fd int, markSocket func(Fd)) {
 }
 
 func startKeepalive() {
-	keepaliveMu.Lock()
-	defer keepaliveMu.Unlock()
-	stopKeepaliveLocked()
+	keepaliveOnce.Do(func() {
+		keepaliveStop = make(chan struct{})
+	})
+	// 先停止已有保活
+	stopKeepalive()
 	keepaliveStop = make(chan struct{})
-	stopCh := keepaliveStop
 	go func() {
-		ticker := time.NewTicker(60 * time.Second)
-		defer ticker.Stop()
-		log.Infoln("[Keepalive] TUN 保活 goroutine 已启动")
-		for {
-			select {
-			case <-ticker.C:
-				// 直连模式下不需要健康检查和空闲连接清理
-				if currentConfig != nil && string(currentConfig.General.Mode) == "direct" {
-					continue
-				}
-				// 仅在有活跃连接时才做健康检查, 无流量时跳过以降低功耗
-				connSnapshot := statistic.DefaultManager.Snapshot()
-				if connSnapshot != nil && connSnapshot.ConnectionCount() > 0 {
-					go handleHealthCheckAll()
-				}
-				tunLock.Lock()
-				alive := tunListener != nil
-				tunLock.Unlock()
-				if !alive {
-					continue
-				}
-				// 关闭空闲连接，强制 NAT 重新建立映射（不长时间持有 tunLock）
-				n := 0
-				statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
-					if time.Since(c.LastActivity()) > 120*time.Second {
-						_ = c.Close()
-						n++
-					}
-					return true
-				})
-				if n > 0 {
-					log.Infoln("[Keepalive] 已关闭 %d 个空闲连接", n)
-				}
-			case <-stopCh:
+	 ticker := time.NewTicker(60 * time.Second)
+	 defer ticker.Stop()
+	 log.Infoln("[Keepalive] TUN 保活 goroutine 已启动")
+	 for {
+	  select {
+	  case <-ticker.C:
+	       // 直连模式下不需要健康检查和空闲连接清理
+	       if currentConfig != nil && string(currentConfig.General.Mode) == "direct" {
+	        continue
+	       }
+	       // 仅在有活跃连接时才做健康检查, 无流量时跳过以降低功耗
+	       connSnapshot := statistic.DefaultManager.Snapshot()
+	       if connSnapshot != nil && connSnapshot.ConnectionCount() > 0 {
+	        go handleHealthCheckAll()
+	       }
+	   func() {
+	    runLock.Lock()
+	    defer runLock.Unlock()
+	    if tunListener == nil {
+	     return
+	    }
+	    // 关闭所有空闲连接，强制 NAT 重新建立映射
+	    n := 0
+	    statistic.DefaultManager.Range(func(c statistic.Tracker) bool {
+	     // 仅关闭已空闲超过 120s 的连接
+	     if time.Since(c.LastActivity()) > 120*time.Second {
+	      _ = c.Close()
+	      n++
+	     }
+	     return true
+	    })
+	    if n > 0 {
+	     log.Infoln("[Keepalive] 已关闭 %d 个空闲连接", n)
+	    }
+	   }()
+			case <-keepaliveStop:
 				log.Infoln("[Keepalive] TUN 保活 goroutine 已停止")
 				return
 			}
@@ -185,22 +173,15 @@ func startKeepalive() {
 }
 
 func stopKeepalive() {
-	keepaliveMu.Lock()
-	defer keepaliveMu.Unlock()
-	stopKeepaliveLocked()
-}
-
-func stopKeepaliveLocked() {
-	if keepaliveStop == nil {
-		return
+	if keepaliveStop != nil {
+		select {
+		case <-keepaliveStop:
+			// 已关闭
+		default:
+			close(keepaliveStop)
+		}
 	}
-	select {
-	case <-keepaliveStop:
-		// 已关闭
-	default:
-		close(keepaliveStop)
-	}
-	keepaliveStop = nil
+	keepaliveOnce = sync.Once{}
 }
 
 func GetRunTime() string {
@@ -218,20 +199,20 @@ func ConfigInited() string {
 
 func StopTun() {
 	stopKeepalive()
-	// 同步关闭：ArkTS stopVpn 会紧接着 stopListener，异步 Close 易与下次 StartTUN 踩踏
-	tunLock.Lock()
-	defer tunLock.Unlock()
+	go func() {
+		tunLock.Lock()
+		defer tunLock.Unlock()
 
-	runTime = nil
+		runTime = nil
 
-	if tunListener != nil {
-		_ = tunListener.Close()
-		tunListener = nil
-	}
-	removeSocketHook()
-	// 关闭 VPN 时立即刷新 DNS 缓存，避免 HarmonyOS 系统 10 分钟 DNS 缓存 TTL
-	// 导致应用继续使用 VPN DNS 解析的过期记录
-	dns.FlushCacheWithDefaultResolver()
+		if tunListener != nil {
+			_ = tunListener.Close()
+		}
+		removeSocketHook()
+		// 关闭 VPN 时立即刷新 DNS 缓存，避免 HarmonyOS 系统 10 分钟 DNS 缓存 TTL
+		// 导致应用继续使用 VPN DNS 解析的过期记录
+		dns.FlushCacheWithDefaultResolver()
+	}()
 }
 
 func SetFdMap(fd C.long) {

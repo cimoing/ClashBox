@@ -207,15 +207,7 @@ func getCurrentProfileName(env js.Env, this js.Value, args []js.Value) any {
 func setFdMap(env js.Env, this js.Value, args []js.Value) any {
 	fdInt, _ := napi.GetValueInt32(env.Env, args[0].Value)
 	go func() {
-		id := int64(fdInt)
-		fdMap.Store(id)
-		// 与 C 导出的 SetFdMap 一致：通知 SocketHook 等待协程，否则 protect 会一直等到超时
-		if ch, ok := fdWaitMap.Load(id); ok {
-			select {
-			case ch <- struct{}{}:
-			default:
-			}
-		}
+		fdMap.Store(int64(fdInt))
 	}()
 	return nil
 }
@@ -227,16 +219,12 @@ func registerMessage(env js.Env, this js.Value, args []js.Value) any {
 	return nil
 }
 func getRequestList(env js.Env, this js.Value, args []js.Value) any {
-	requestListMu.Lock()
-	defer requestListMu.Unlock()
 	json, _ := json.Marshal(reqeustList)
 	return env.ValueOf(string(json))
 }
 
 func clearRequestList(env js.Env, this js.Value, args []js.Value) any {
-	requestListMu.Lock()
 	reqeustList = []statistic.Tracker{}
-	requestListMu.Unlock()
 	return env.ValueOf("")
 }
 func startListener(env js.Env, this js.Value, args []js.Value) any {

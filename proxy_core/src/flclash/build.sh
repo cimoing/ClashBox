@@ -33,8 +33,6 @@ sourceFile="./"
 outputFile="libflclash.so"
 
 # 构建命令，生成共享库
-# 调试构建保留 -gcflags="all=-N -l"（体积大、含 DWARF）。
-# 发布构建请改为：-trimpath -ldflags="-s -w"，并去掉 -gcflags，否则切网相关修复无法打进随包 .so。
 /Volumes/codes/git/go-ohos/bin/go  build -tlsmodegd  -buildmode c-shared -tags "ohos with_gvisor"   -gcflags="all=-N -l" -o $outputFile $sourceFile
 
 # 检查编译结果
