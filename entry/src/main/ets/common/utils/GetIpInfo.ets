@@ -29,6 +29,16 @@ interface LocationInfo {
   city: string;
 }
 
+interface IpWhoIsTimezone {
+  id?: string
+}
+
+interface IpWhoIsConnection {
+  isp?: string
+  org?: string
+  asn?: number
+}
+
 interface IpWhoIsJson {
   success?: boolean
   country?: string
@@ -38,8 +48,8 @@ interface IpWhoIsJson {
   postal?: string
   latitude?: number
   longitude?: number
-  timezone?: { id?: string }
-  connection?: { isp?: string, org?: string, asn?: number }
+  timezone?: IpWhoIsTimezone
+  connection?: IpWhoIsConnection
   ip?: string
 }
 
