@@ -45,7 +45,37 @@ export class ClashViewModel {
     ClashViewModel.promptAction = promptAction
     await this.profileRepo.init(context)
     this.socketProxy.init(context)
+    this.socketProxy.onConnectionRefused = () => {
+      void this.recoverVpnAfterIpcRefuse()
+    }
     await this.initGeoIp()
+  }
+
+  /** IPC 连续 Connection refused 时重建 VPN；ChangeCore 与 ReStartVpn 共用进行中标志 */
+  async recoverVpnAfterIpcRefuse() {
+    if (!this.vpnStarted) {
+      return
+    }
+    if (this.recoverVpnInFlight || this.restartVpnInFlight) {
+      return
+    }
+    if (this.socketProxy.isInNetworkChangeGrace()) {
+      return
+    }
+    // 连续拒绝已确认核心不可用，立即恢复；叠加重启由进行中标志拦住
+    this.recoverVpnInFlight = true
+    console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
+    this.socketProxy.offlineTime.push(Date.now())
+    try {
+      const clashCore = (AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig())?.clashCore
+      const result = await this.ChangeCore(clashCore)
+      if (result) {
+        await this.ReStartVpn(true)
+      }
+    } finally {
+      this.recoverVpnInFlight = false
+      this.socketProxy.clearIpcRefusedCooldown()
+    }
   }
   // 添加配置 url
   async addOrUpdateProfileByUrl(data: ConfigData, id: string | null) {
@@ -257,7 +287,8 @@ export class ClashViewModel {
     return await this.socketProxy.queryProviders()
   }
   async checkIpInfo(){
-    return await this.socketProxy.checkIpInfo()
+    // 首页只展示 IPv4 与国家，不查询 IPv6 专用来源
+    return await this.socketProxy.checkIpInfo(false)
   }
   async queryProviders(){
     return this.socketProxy.queryProviders()
@@ -410,14 +441,15 @@ export class ClashViewModel {
   }
   /** 防止看门狗/多路 Connection refused 叠加重启 */
   private restartVpnInFlight: boolean = false
+  private recoverVpnInFlight: boolean = false
   private lastRestartVpnAt: number = 0
   private readonly restartVpnCooldownMs: number = 12000
 
   isRestartingVpn(): boolean {
-    return this.restartVpnInFlight
+    return this.restartVpnInFlight || this.recoverVpnInFlight
   }
 
-  async ReStartVpn(){
+  async ReStartVpn(force: boolean = false){
     if (!this.vpnStarted) {
       return
     }
@@ -426,7 +458,7 @@ export class ClashViewModel {
       console.warn('ReStartVpn skipped: already in flight')
       return
     }
-    if (now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
+    if (!force && now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
       console.warn(`ReStartVpn skipped: cooldown ${this.restartVpnCooldownMs}ms`)
       return
     }

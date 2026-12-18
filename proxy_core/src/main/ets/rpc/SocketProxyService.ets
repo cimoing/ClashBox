@@ -8,7 +8,7 @@ import { ConnectionInfo, IpInfo, LogInfo, Provider, ProxyGroup, ProxyMode,
 import  fs from  "@ohos.file.fs"
 import { fileIo, fileUri } from "@kit.CoreFileKit";
 import { UpdateConfigParams } from '../models/ClashConfig';
-import { checkIp, queryCurrentIpInfo, flushHttpConnections } from '../Request';
+import { queryCurrentIpInfo, flushHttpConnections } from '../Request';
 import { Fd, ParseProxyGroup, VpnOptions } from './FlClashVpnService';
 import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
@@ -38,6 +38,8 @@ export class SocketProxyService implements IClashManager {
   /** 切网宽限期截止时间戳：期间不把 active 打成 false，避免看门狗误重启 */
   private networkChangeGraceUntil: number = 0
   private consecutiveConnectFailures: number = 0
+  /** 本轮拒绝风暴已通知过恢复回调，成功连接或恢复结束后再允许下一次 */
+  private ipcRecoverNotified: boolean = false
   /**
    * Go IPC socket 连接被拒(Connection refused)时的全局回调,
    * 由 ClashViewModel 注册为自动重建 VPN 进程。任意 RPC(含测速)失败都会触发,
@@ -77,18 +79,27 @@ export class SocketProxyService implements IClashManager {
   /** 恢复流程结束后清掉僵死 sock 快速失败窗口，允许重新探测 */
   clearIpcRefusedCooldown(): void {
     resetIpcRefusedCooldown()
+    this.ipcRecoverNotified = false
   }
 
-  /** 检测 connection refused 类错误并触发全局自愈回调 */
+  /** 检测 connection refused 类错误并触发全局自愈回调（连续失败达到阈值才通知） */
   private notifyConnectionRefused(e: Error): void {
     if (this.isInNetworkChangeGrace()) {
       console.warn('SocketProxyService skip connection-refused recovery during network change grace')
       return
     }
     const msg = e?.message ?? String(e)
-    if (msg.includes('Connection refused') || msg.includes('VPN服务未启动')) {
-      this.onConnectionRefused?.()
+    if (!(msg.includes('Connection refused') || msg.includes('VPN服务未启动'))) {
+      return
     }
+    if (this.consecutiveConnectFailures < 3) {
+      return
+    }
+    if (this.ipcRecoverNotified) {
+      return
+    }
+    this.ipcRecoverNotified = true
+    this.onConnectionRefused?.()
   }
 
   async setLogObserver(observer: (message: LogInfo) => void): Promise<()=>void> {
@@ -191,32 +202,30 @@ export class SocketProxyService implements IClashManager {
       } as IpInfo
     }
 
-    // API 全部失败时重试最多 2 次（间隔 1 秒），
-    // 解决 VPN 刚启动时网络/代理尚未就绪导致 HTTP 请求超时的问题
+    // API 失败时再试 1 次，缩短首页最坏等待
     console.warn(`IPtest SocketProxyService#checkIpInfo 首次 API 请求失败，准备重试`)
-    for (let i = 0; i < 2; i++) {
-      await new Promise<void>((r: Function) => { setTimeout(r, 1000); });
-      ipInfo = await queryCurrentIpInfo(enableIpv6)
-      if (ipInfo) {
-        console.log(`IPtest SocketProxyService#checkIpInfo 第 ${i + 2} 次重试成功 IP: ${ipInfo.ip}`)
-        return {
-          ip: ipInfo.ip,
-          country: ipInfo.country
-        } as IpInfo
-      }
-      console.warn(`IPtest SocketProxyService#checkIpInfo 第 ${i + 2} 次重试仍失败`)
+    await new Promise<void>((r: Function) => { setTimeout(r, 1000); });
+    ipInfo = await queryCurrentIpInfo(enableIpv6)
+    if (ipInfo) {
+      console.log(`IPtest SocketProxyService#checkIpInfo 重试成功 IP: ${ipInfo.ip}`)
+      return {
+        ip: ipInfo.ip,
+        country: ipInfo.country
+      } as IpInfo
+    }
+    console.warn(`IPtest SocketProxyService#checkIpInfo 重试仍失败`)
+
+    // 两轮 HTTP 都失败后不再查出口 IP，避免首页再空等一轮
+    console.warn(`IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，回退 Unknown`)
+    let country = ''
+    try {
+      country = await this.sendMessageRequest(ClashRpcType.getCountryCode, ['Unknown']) as string
+    } catch (e) {
+      console.warn(`IPtest SocketProxyService#checkIpInfo getCountryCode failed: ${(e as Error).message}`)
     }
 
-    // 所有重试都失败，回退到本地 RPC 方式获取
-    console.warn(`IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，尝试本地方法`)
-    // ★ 回退路径同样遵守 enableIpv6 开关, 直接调用 queryCurrentIpInfo(enableIpv6)
-    // (checkIp() 兼容函数内部无参调用默认允许 IPv6, 不适用此处)
-    const ipResult = await queryCurrentIpInfo(enableIpv6)
-    const result = ipResult ? ipResult.ip : 'Unknown'
-    const country = await this.sendMessageRequest(ClashRpcType.getCountryCode, [result]) as string
-
     return {
-      ip: result,
+      ip: 'Unknown',
       country: country
     } as IpInfo
   }
@@ -410,6 +419,7 @@ export class SocketProxyService implements IClashManager {
       tryConnect(client, socketPath, 3, 500).then(async ()=>{
         this.active = true
         this.consecutiveConnectFailures = 0
+        this.ipcRecoverNotified = false
         client.send({ data: JSON.stringify({method, params}) });
       }).catch((e:Error)=>{
         this.consecutiveConnectFailures++
@@ -457,6 +467,9 @@ export class SocketProxyService implements IClashManager {
         return;
       }
       tryConnect(tcp, socketPath, 3, 500).then(()=>{
+        this.active = true
+        this.consecutiveConnectFailures = 0
+        this.ipcRecoverNotified = false
         tcp.send({ data: JSON.stringify({method, params}) });
         resolve(()=>{
           tcp.off('message')
@@ -465,6 +478,10 @@ export class SocketProxyService implements IClashManager {
         })
       }).catch((e: Error)=>{
         console.log("socketProxy error", e.message)
+        this.consecutiveConnectFailures++
+        if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+          this.active = false
+        }
         this.notifyConnectionRefused(e)
         reject(e)
       });

@@ -1,4 +1,4 @@
-// 使用https://ip-api.com/网站提供的API完成IP地址查询
+// 使用 HTTPS 查询指定 IP 的地理信息（ipwho.is）
 
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit'
@@ -29,20 +29,63 @@ interface LocationInfo {
   city: string;
 }
 
+interface IpWhoIsJson {
+  success?: boolean
+  country?: string
+  country_code?: string
+  region?: string
+  city?: string
+  postal?: string
+  latitude?: number
+  longitude?: number
+  timezone?: { id?: string }
+  connection?: { isp?: string, org?: string, asn?: number }
+  ip?: string
+}
+
+function normalizeRegionName(region: string): string {
+  return region
+    .replace(/ Zhuangzu Zizhiqu$/i, '')
+    .replace(/ Huizu Zizhiqu$/i, '')
+    .replace(/ Uygur Zizhiqu$/i, '')
+    .replace(/ Zizhiqu$/i, '')
+    .replace(/ Province$/i, '')
+    .replace(/ Sheng$/i, '')
+    .replace(/ Shi$/i, '')
+}
+
+function mapIpWhoIs(json: IpWhoIsJson): IpInfo {
+  const ok = json.success !== false && !!json.country_code
+  const regionName = normalizeRegionName(json.region ?? '')
+  return {
+    status: ok ? 'success' : 'fail',
+    country: json.country ?? '',
+    countryCode: json.country_code ?? '',
+    region: json.region ?? '',
+    regionName: regionName,
+    city: json.city ?? '',
+    zip: json.postal ?? '',
+    lat: json.latitude ?? 0,
+    lon: json.longitude ?? 0,
+    timezone: json.timezone?.id ?? '',
+    isp: json.connection?.isp ?? '',
+    org: json.connection?.org ?? '',
+    as: json.connection?.asn != undefined ? String(json.connection.asn) : '',
+    query: json.ip ?? ''
+  }
+}
+
 // http请求获取IP地址信息
 export function getIpInfo(ip: string): Promise<IpInfo> {
   return new Promise<IpInfo>((resolve, reject) => {
     let httpRequest = http.createHttp()
-    // TODO try use queryIpInfo
-    httpRequest.request(`http://ip-api.com/json/${ip}`, (err: Error, data: http.HttpResponse) => {
+    httpRequest.request(`https://ipwho.is/${ip}`, (err: Error, data: http.HttpResponse) => {
       if (!err) {
         hilog.info(0xFF00, "MoreIPtestTag", "HTTP返回值: %{public}s", JSON.stringify(data))
-        // 确保 data.result 是字符串类型
         if (typeof data.result === 'string') {
           try {
-            // 将 data.result 字符串解析为 JSON 对象
-            const ipInfo = JSON.parse(data.result) as IpInfo
-            resolve(ipInfo)
+            const raw = JSON.parse(data.result) as IpWhoIsJson
+            resolve(mapIpWhoIs(raw))
           } catch (parseErr) {
             reject(new Error('无法解析响应: ' + parseErr.message))
           }
