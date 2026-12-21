@@ -69,7 +69,7 @@ export class ClashViewModel {
     try {
       const result = await this.ChangeCore(ClashCore.mihomo)
       if (result) {
-        await this.ReStartVpn(true)
+        await this.restoreCoreAfterRestart('IPC恢复')
       }
     } finally {
       this.recoverVpnInFlight = false
@@ -297,6 +297,15 @@ export class ClashViewModel {
     this.delayTesting.add(proxyName)
     try {
       EventHub.sendEvent(EventKey.TestDelay, { name: proxyName, delay: 0 } as DelayInfo)
+      // 内核找不到节点时会立刻返回 -1，界面会显示成 timeout。先确认配置已进内核。
+      if (!(await this.vpnConfigIsLoad())) {
+        const loaded = await this.ensureConfigLoaded('testDelay')
+        if (!loaded) {
+          console.warn(`延迟测试失败 ${proxyName}: 核心配置未加载`)
+          this.publishDelay(proxyName, -1)
+          return -1
+        }
+      }
       let delay = await this.socketProxy.healthCheck(proxyName, this.delayTimeoutOf(proxyName), this.currentDelayTestUrl())
       this.publishDelay(proxyName, delay)
       return delay;
@@ -314,6 +323,13 @@ export class ClashViewModel {
     const result: number[] = []
     for (let i = 0; i < list.length; i++) {
       result.push(-1)
+    }
+    if (!(await this.ensureConfigLoaded('testAllDelay'))) {
+      console.warn('批量延迟测试取消: 核心配置未加载')
+      for (let i = 0; i < list.length; i++) {
+        this.publishDelay(list[i].name, -1)
+      }
+      return result
     }
     for (let start = 0; start < list.length; start += this.delayTestConcurrency) {
       const chunk = list.slice(start, start + this.delayTestConcurrency)
@@ -521,12 +537,11 @@ export class ClashViewModel {
     this.restartVpnInFlight = true
     this.lastRestartVpnAt = now
     try {
-      const sockReady = await this.socketProxy.isSocketReady()
-      if (sockReady) {
-        await this.loadConfig(false, 'ReStartVpn')
-      } else {
-        // sock 文件可能仍在但无人 listen：先别打 loadConfig，避免连接风暴
-        console.warn('ReStartVpn: clash_go.sock 不可用，跳过 loadConfig，先恢复隧道')
+      // 先等套接字并加载配置，再拉 TUN。配置未就绪时 StartTUN 会读空指针崩溃。
+      const loaded = await this.ensureConfigLoaded('ReStartVpn')
+      if (!loaded) {
+        console.error('ReStartVpn: 核心配置未加载，跳过 startClash')
+        return
       }
       await this.loadVpnOptions()
       try {
@@ -535,15 +550,6 @@ export class ClashViewModel {
         console.warn(`ReStartVpn stopClash: ${(e as Error).message}`)
       }
       await this.socketProxy.startClash()
-      if (!sockReady) {
-        for (let i = 0; i < 10; i++) {
-          if (await this.socketProxy.isSocketReady()) {
-            break
-          }
-          await sleep(300)
-        }
-        await this.loadConfig(false, 'ReStartVpn-afterSock')
-      }
       this.socketProxy.clearIpcRefusedCooldown()
       this.socketProxy.active = true
     } finally {
@@ -552,9 +558,63 @@ export class ClashViewModel {
   }
   vpnStarted = false
 
+  /** 等待 Go IPC 套接字可连接，避免 sock 文件残留时误判就绪 */
+  private async waitForCoreSocket(retries: number = 10, intervalMs: number = 300): Promise<boolean> {
+    for (let i = 0; i < retries; i++) {
+      if (await this.socketProxy.isSocketReady()) {
+        return true
+      }
+      await sleep(intervalMs)
+    }
+    return await this.socketProxy.isSocketReady()
+  }
+
+  /**
+   * 确认内核已加载配置。VPN 进程重启后 currentConfig 为空，
+   * 此时测速会立刻失败，启动 TUN 会崩溃。
+   */
+  async ensureConfigLoaded(caller: string): Promise<boolean> {
+    const sockReady = await this.waitForCoreSocket()
+    if (!sockReady) {
+      console.error(`ensureConfigLoaded ${caller}: clash_go.sock 不可用`)
+      return false
+    }
+    if (await this.vpnConfigIsLoad()) {
+      return true
+    }
+    console.warn(`ensureConfigLoaded ${caller}: 配置未加载，开始重新加载`)
+    const loaded = await this.loadConfig(false, caller)
+    if (loaded) {
+      EventHub.sendEvent(EventKey.FetchProxyGroup)
+    }
+    return loaded
+  }
+
+  /** 核心进程重建后：先补配置；若用户本来开着 VPN，再恢复隧道 */
+  async restoreCoreAfterRestart(caller: string): Promise<void> {
+    if (this.vpnStarted) {
+      await this.ReStartVpn(true)
+      return
+    }
+    const loaded = await this.ensureConfigLoaded(caller)
+    if (!loaded) {
+      console.error(`restoreCoreAfterRestart ${caller}: 核心配置未加载`)
+    }
+  }
+
   // 启动前要加载配置
   // loadConfig
-  async StartVpn(){
+  async StartVpn(): Promise<boolean>{
+    const loaded = await this.ensureConfigLoaded('StartVpn')
+    if (!loaded) {
+      this.vpnStarted = false
+      console.error('StartVpn: 核心配置未加载，取消启动隧道')
+      ClashViewModel.promptAction.showToast({ message: '核心配置未加载成功,请重新启动', duration: 3000 })
+      cardManager.pushCartProxyMode(false, '核心配置未加载成功,请重新启动')
+      EventHub.sendEvent(EventKey.StopedClash)
+      EventHub.sendEvent(EventKey.StopedClashEntry)
+      return false
+    }
     this.vpnStarted = true
     await this.loadVpnOptions()
     let result = await this.socketProxy.startClash()
@@ -583,6 +643,8 @@ export class ClashViewModel {
     })
 
     cardManager.pushCartProxyMode(this.vpnStarted)
+    // 配置已加载并已发起启动。startClash 失败仍保持原有重试/看门狗恢复，不在这里把开关打回关闭。
+    return true
   }
   async loadVpnOptions(){
     // 使用首选项持久化单个节点信息供卡片拉起服务
@@ -656,14 +718,18 @@ export class ClashViewModel {
   async initProfile() {
     let appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
     EventHub.sendEvent(EventKey.StartLog, appConfig?.enableLogger)
-    await this.loadConfig(false, 'initProfile')
+    const loaded = await this.loadConfig(false, 'initProfile')
     EventHub.sendEvent(EventKey.FetchProxyGroup)
-    console.info("ClashViewModel.initProfile 初始化成功");
+    if (loaded) {
+      console.info("ClashViewModel.initProfile 初始化成功");
+    } else {
+      console.error("ClashViewModel.initProfile 配置未加载成功");
+    }
   }
 
   proxyGroups :ProxyGroup[] = []
 
-  async loadConfig(patch: boolean = true, name?: string) {
+  async loadConfig(patch: boolean = true, name?: string): Promise<boolean> {
     console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置开始加载`)
     let appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
     let clashConfig = AppStorage.get<ClashConfig>("clashConfig") || cardManager.getClashConfig()
@@ -676,9 +742,16 @@ export class ClashViewModel {
         "selected-map": profile?.getSelectedMap(),
         "test-url": normalizeDelayTestUrl(appConfig?.testUrl)
       } as ConfigExtendedParams)
+      const loaded = await this.vpnConfigIsLoad()
+      if (!loaded) {
+        console.error(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载后内核仍未就绪`)
+        return false
+      }
       console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)
+      return true
     } catch (e) {
       console.error('ClashViewModel.loadConfig 配置加载失败：', e)
+      return false
     }
   }
 

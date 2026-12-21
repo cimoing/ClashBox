@@ -490,7 +490,8 @@ export default class EntryAbility extends UIAbility {
         if (!this.isChangeCore) {
           let result = await ClashViewModel.ChangeCore(ClashCore.mihomo);
           if (result) {
-            await ClashViewModel.ReStartVpn(true);
+            // 新进程 currentConfig 为空：无论 VPN 是否开启都要重新加载配置
+            await ClashViewModel.restoreCoreAfterRestart('核心恢复');
           }
         } else {
           this.isChangeCore = false
@@ -542,10 +543,12 @@ export default class EntryAbility extends UIAbility {
       console.log('卡片 - 启动/停止代理', proxyActionType)
 
       if (proxyActionType === ProxyActionType.START) {
-        await ClashViewModel.StartVpn()
-        setTimeout(() => {
-          this.refreshState(proxyNodeInfo?.p ?? '')
-        }, 500)
+        const started = await ClashViewModel.StartVpn()
+        if (started) {
+          setTimeout(() => {
+            this.refreshState(proxyNodeInfo?.p ?? '')
+          }, 500)
+        }
       } else {
         await ClashViewModel.StopVpn()
         clearTimeout(this.cardDelayTimer)

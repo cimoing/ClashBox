@@ -321,8 +321,7 @@ export class SocketProxyService implements IClashManager {
     let result = await this.sendMessageRequest(ClashRpcType.GetVpnRunTime)
     return result as number
   }
-  // TODO startClash前需要调用判断, clash配置是否加载完成,
-  // 没有加载,做友好提示,或则先加载clash配置,在启动
+  // startClash 前由 ClashViewModel.ensureConfigLoaded 确认配置已加载
   async vpnConfigIsLoad(): Promise<boolean> {
     try {
       let result = await this.sendMessageRequest(ClashRpcType.VpnConfigInited)
