@@ -47,7 +47,7 @@ export struct UpdateLog {
           needTopTitle: false,
           backPressColor: $r('app.color.back'),
           iconSize: 28,
-          isShowAnimation: this.uiConfig.isAnimation,
+          isShowAnimation: this.showBackButton ? false : this.uiConfig.isAnimation,
           animationSpeed: this.uiConfig.animationSpeed,
           widthBp: this.widthBp,
           heightBp: this.heightBp,
@@ -67,7 +67,7 @@ export struct UpdateLog {
     .hideToolBar(true)
     .backgroundColor($r('app.color.background'))
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop()
+      this.SettingsPageInfos.pop(this.showBackButton ? false : true)
       return true
     })
   }

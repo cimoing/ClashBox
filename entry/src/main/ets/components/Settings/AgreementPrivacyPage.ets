@@ -27,7 +27,7 @@ export struct UserAgreement {
         }.zIndex(2)
         .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
         .onClick(() => {
-          this.SettingsPageInfos.pop(true)
+          this.SettingsPageInfos.pop(false)
         })
         CommonPage({
           isWelcomeStack: false,
@@ -65,7 +65,7 @@ export struct PrivacyPolicy {
         }.zIndex(1)
         .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
         .onClick(() => {
-          this.SettingsPageInfos.pop(true)
+          this.SettingsPageInfos.pop(false)
         })
         CommonPage({
           isEnd: true,

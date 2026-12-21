@@ -517,14 +517,6 @@
       "value": "Configure listening routing address"
     },
     {
-      "name": "query_ip_region",
-      "value": "Query IP Region"
-    },
-    {
-      "name": "query_ip_region_Subtitle",
-      "value": "Use third-party APIs to query the location of IP addresses"
-    },
-    {
       "name": "Diversion_Strategy",
       "value": "Diversion Strategy"
     },
@@ -1155,18 +1147,6 @@
     {
       "name": "kernel",
       "value": "Kernel"
-    },
-    {
-      "name": "query_ip_region_placeholder",
-      "value": "Support IPv4 and IPv6 addresses, enter key query"
-    },
-    {
-      "name": "ip_address_query_tips",
-      "value": "IP address query in progress"
-    },
-    {
-      "name": "ip_address_query_success_tips",
-      "value": "IP address query succeeded"
     },
     {
       "name": "favorite_configuration_tips",
@@ -1955,10 +1935,6 @@
     {
       "name": "not_open",
       "value": "The project warehouse has not been opened yet"
-    },
-    {
-      "name": "ip_address_query_fail_tips",
-      "value": "Failed to query the IP address. Please check whether the address can be accessed normally."
     },
     {
       "name": "enter_search",

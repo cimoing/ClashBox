@@ -54,6 +54,7 @@ struct Backup {
         // 云备份
         ListItem() {
           skipRowList({
+            enableTransition: false,
             title: $r('app.string.cloud_backup'),
             subtitle: $r('app.string.cloud_backup_subtitle'),
             tips: (): void => { this.CloudBackupTipsText() },
@@ -67,6 +68,7 @@ struct Backup {
           Column() {
             // 备份
             skipRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.arrowshape_up_to_line_fill'),
               title: $r('app.string.backup'),
               subtitle: this.getBackupSubtitle(),
@@ -81,6 +83,7 @@ struct Backup {
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             // 恢复
             skipRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.arrowshape_down_to_line_fill'),
               title: $r('app.string.restore'),
               subtitle: this.getRestoreSubtitle(),
@@ -438,10 +441,7 @@ export struct CloudBackup {
           .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
           .backgroundColor($r('app.color.container_background'))
           .onClick( ()=> {
-            // 显式动画
-            Xb_AnimationStyle.animToAPI18(()=>{
-              this.uiConfig.isShowCloudBackupConfig = !this.uiConfig.isShowCloudBackupConfig
-            }, this.uiConfig.animationSpeed, 'app')
+            this.uiConfig.isShowCloudBackupConfig = !this.uiConfig.isShowCloudBackupConfig
           })
         }
 
@@ -521,7 +521,6 @@ export struct CloudBackup {
             .borderRadius(20)
             .backgroundColor($r('app.color.container_background'))
             .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
-            .transition(customAnimationUtil.isScaleTran(0, this.uiConfig))
           }
         }
       }
@@ -532,7 +531,7 @@ export struct CloudBackup {
     .hideTitleBar(true)
     .backgroundColor($r('app.color.background'))
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }

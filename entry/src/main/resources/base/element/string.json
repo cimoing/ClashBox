@@ -525,14 +525,6 @@
       "value": "配置监听路由地址"
     },
     {
-      "name": "query_ip_region",
-      "value": "查询IP地区"
-    },
-    {
-      "name": "query_ip_region_Subtitle",
-      "value": "使用第三方API查询IP所在地区"
-    },
-    {
       "name": "Diversion_Strategy",
       "value": "分流策略"
     },
@@ -1171,18 +1163,6 @@
     {
       "name": "kernel_subtitle",
       "value": "当前使用 mihomo 内核"
-    },
-    {
-      "name": "query_ip_region_placeholder",
-      "value": "支持IPv4和IPv6地址，回车键查询"
-    },
-    {
-      "name": "ip_address_query_tips",
-      "value": "IP地址查询中"
-    },
-    {
-      "name": "ip_address_query_success_tips",
-      "value": "IP地址查询成功"
     },
     {
       "name": "favorite_configuration_tips",
@@ -1967,10 +1947,6 @@
     {
       "name": "not_open",
       "value": "项目仓库暂未开放"
-    },
-    {
-      "name": "ip_address_query_fail_tips",
-      "value": "查询IP地址失败，请检查地址是否可以正常访问"
     },
     {
       "name": "enter_search",

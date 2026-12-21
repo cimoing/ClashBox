@@ -786,6 +786,7 @@ export struct Nothing {
   // 页面标题
   @State name: Resource = $r('app.string.none')
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
+  @Prop enableTransition: boolean = true
 
   build() {
     Column() {
@@ -802,7 +803,7 @@ export struct Nothing {
     .justifyContent(FlexAlign.Center)
     .width('100%')
     .height('85%')
-    .transition(customAnimationUtil.isScaleTran(0,this.uiConfig))
+    .transition(this.enableTransition ? customAnimationUtil.isScaleTran(0,this.uiConfig) : undefined)
   }
 }
 
@@ -838,6 +839,7 @@ export struct skipRowList {
   @State isExperimentalFunction: boolean = false
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
+  @Prop enableTransition: boolean = true
   // 跳转行提示文本项
   @BuilderParam tips: () => void = this.defaultTipsBuilder
   // 默认跳转行提示文本
@@ -857,7 +859,7 @@ export struct skipRowList {
         SymbolGlyph(this.icons)
           .fontSize(24)
           .fontColor([this.isPrimaryIcons ? icon_primary : this.icon_emphasize])
-          .transition(customAnimationUtil.isScaleTranIcon(10, this.uiConfig))
+          .transition(this.enableTransition ? customAnimationUtil.isScaleTranIcon(10, this.uiConfig) : undefined)
       }
       Column() {
         Row() {
@@ -991,6 +993,7 @@ export struct toggleRowList {
   @State subtitle: ResourceStr = ''
   @State isPrimaryIcons: boolean = false
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
+  @Prop enableTransition: boolean = true
   // 实验功能标识
   @State isExperimentalFunction: boolean = false
   // 主题色
@@ -1011,7 +1014,7 @@ export struct toggleRowList {
           .fontSize(24)
           // .opacity(this.rowEnabled ? undefined : 0.4)  // 调整透明度模拟禁用效果
           .fontColor([!this.rowEnabled ? Xb_ColorUtils.getUnableColor(this.icon_emphasize) : this.isPrimaryIcons ? icon_primary : this.icon_emphasize])
-          .transition(customAnimationUtil.isScaleTranIcon(10,this.uiConfig))
+          .transition(this.enableTransition ? customAnimationUtil.isScaleTranIcon(10,this.uiConfig) : undefined)
       }
       Column() {
         Row() {
@@ -1067,6 +1070,7 @@ export struct menuRowList {
   // 副标题
   @State subtitle: ResourceStr = ''
   @State isPrimaryIcons: boolean = false
+  @Prop enableTransition: boolean = true
   // 实验功能标识
   @State isExperimentalFunction: boolean = false
   // 主题色
@@ -1099,7 +1103,7 @@ export struct menuRowList {
           .fontSize(24)
           // .fontColor([this.isPrimaryIcons ? icon_primary : this.icon_emphasize])
           .fontColor([!this.rowEnabled ? Xb_ColorUtils.getUnableColor(this.icon_emphasize) : this.isPrimaryIcons ? icon_primary : this.icon_emphasize])
-          .transition(customAnimationUtil.isScaleTranIcon(10,this.uiConfig))
+          .transition(this.enableTransition ? customAnimationUtil.isScaleTranIcon(10,this.uiConfig) : undefined)
       }
       Column() {
         Row() {

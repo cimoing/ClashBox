@@ -17,6 +17,8 @@ struct TopBuilder {
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   /** 可选的额外 Builder，用于在标题右侧绘制自定义内容 */
   @BuilderParam extraBuilder?: () => void
+  /** 返回时是否播放导航动效，设置页默认关闭 */
+  @Prop animatedPop: boolean = false
 
   build() {
     Row() {
@@ -32,7 +34,7 @@ struct TopBuilder {
         .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
         .backgroundColor(this.windowMode ? Color.Transparent : $r('app.color.back'))
         .onClick(() => {
-          this.pathStack.pop(true)
+          this.pathStack.pop(this.animatedPop)
         })
       }
       Column() {

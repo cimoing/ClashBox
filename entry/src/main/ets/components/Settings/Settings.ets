@@ -308,7 +308,8 @@ struct OfflineDetail {
 
       if (this.offline.length === 0) {
         Nothing({
-          name: $r('app.string.offline')
+          name: $r('app.string.offline'),
+          enableTransition: false
         })
       } else {
         List({ space: 10 }) {

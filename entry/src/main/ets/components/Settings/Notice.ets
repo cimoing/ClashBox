@@ -100,6 +100,7 @@ struct Notice {
           // 震动反馈开关 Start
           Row() {
             toggleRowList({
+              enableTransition: false,
               title: $r('app.string.vibrate_feedback'),
               icons: $r('sys.symbol.rectangle_portrait_wave_2')
             }) {
@@ -112,12 +113,8 @@ struct Notice {
           }
           .RowStyle()
           .onClick( ()=> {
-            // 显示后台通知设置 显式动画
-            this.getUIContext()?.animateTo({
-              duration: this.uiConfig.animationSpeed,
-            }, () => {
-              this.uiConfig.isVibrate = !this.uiConfig.isVibrate
-            })
+            this.uiConfig.isVibrate = !this.uiConfig.isVibrate
+
           })
           // 震动反馈开关 End
           // 分割线
@@ -125,6 +122,7 @@ struct Notice {
           // 声音反馈开关 Start
           Row() {
             toggleRowList({
+              enableTransition: false,
               title: $r('app.string.sound_feedback'),
               icons: $r('sys.symbol.bell_fill')
             }) {
@@ -137,12 +135,8 @@ struct Notice {
           }
           .RowStyle()
           .onClick( ()=> {
-            // 显示后台通知设置 显式动画
-            this.getUIContext()?.animateTo({
-              duration: this.uiConfig.animationSpeed,
-            }, () => {
-              this.uiConfig.isSound = !this.uiConfig.isSound
-            })
+            this.uiConfig.isSound = !this.uiConfig.isSound
+
           })
           // 声音反馈开关 End
         }.ColumnStyle()
@@ -152,6 +146,7 @@ struct Notice {
           // 通知总开关 Start
           Row() {
             toggleRowList({
+              enableTransition: false,
               title: $r('app.string.notice_main_switch'),
               icons: $r('sys.symbol.message_on_message_fill')
             }) {
@@ -181,6 +176,7 @@ struct Notice {
             // 常驻通知 Start
             Row() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.background_notice'),
                 icons: $r('sys.symbol.ellipsis_message_fill'),
                 subtitle: $r('app.string.background_notice_subtitle')
@@ -192,13 +188,8 @@ struct Notice {
                   .opacity(1)
                   .hitTestBehavior(HitTestMode.Default)
                   .onChange((isOn: boolean) => {
-                    // 显示后台通知设置 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.uiConfig.EnabledPermanentnotice = isOn
-                    })
+                    this.uiConfig.EnabledPermanentnotice = isOn
+
                   })
               }
             }
@@ -211,6 +202,7 @@ struct Notice {
             // 常驻状态栏 Start
             Row() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.status_icon_notice'),
                 icons: $r('sys.symbol.star_circle_fill'),
                 subtitle: $r('app.string.status_icon_tips')
@@ -222,13 +214,8 @@ struct Notice {
                   .opacity(1)
                   .hitTestBehavior(HitTestMode.Default)
                   .onChange((isOn: boolean) => {
-                    // 显示后台通知设置 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.uiConfig.EnabledStatusNotice = isOn
-                    })
+                    this.uiConfig.EnabledStatusNotice = isOn
+
                   })
               }
             }
@@ -246,6 +233,7 @@ struct Notice {
            // 流量提醒 Start
            Row() {
              toggleRowList({
+               enableTransition: false,
                title: $r('app.string.cellular_data_reminder'),
                isExperimentalFunction: true,
                icons: $r('sys.symbol.mobiledata'),
@@ -273,6 +261,7 @@ struct Notice {
              // 时间提醒行 Start
              Row() {
                toggleRowList({
+                 enableTransition: false,
                  title: $r('app.string.time_reminder'),
                  isExperimentalFunction: true,
                  icons: $r('sys.symbol.clock'),
@@ -284,13 +273,8 @@ struct Notice {
                    .margin({right: 12})
                    .onChange((isOn: boolean) => {
                      // 逻辑处理 TODO 【用户首选项】保存时间提醒开关的启用状态 Ya@2024-12-26
-                     // 展开提醒时间设置行 显式动画
-                     this.getUIContext()?.animateTo({
-                       duration: this.uiConfig.animationSpeed,
-                       curve: Curve.Ease
-                     }, () => {
-                       this.EnabledTimenotice = isOn
-                     })
+                     this.EnabledTimenotice = isOn
+
                    })
                }
              }
@@ -340,36 +324,25 @@ struct Notice {
                    .divider(this.dividerOfTextPickerInTheListItem)
                      // 手指触摸动态改变`TextPicker`和所在`Row`的样式
                    .onTouch((event: TouchEvent) => {
-                     let ctx = this.getUIContext()
                      if (event.type === TouchType.Down) {
-                       ctx.animateTo({
-                         duration: this.uiConfig.animationSpeed,
-                         curve: Curve.Ease
-                       }, () => {
-                         this.heightOfTextPickerInTheListItem = 100
-                         this.fontSizeOfTextPickerInTheListItem = FONT_SIZE_16 * 1.5
-                         this.fontWeightOfTextPickerInTheListItem = FontWeight.Bold
-                         this.dividerOfTextPickerInTheListItem = {
-                           strokeWidth: 1,
-                           startMargin: 5,
-                           endMargin: 5,
-                           color: this.icon_emphasize
-                         }
-                         this.itemHeightOfTextPickerInTheListItem = FONT_SIZE_16 * 2
-                         this.gradientHeightOfTextPickerInTheListItem = FONT_SIZE_16 * 2
-                       })
+                       this.heightOfTextPickerInTheListItem = 100
+                       this.fontSizeOfTextPickerInTheListItem = FONT_SIZE_16 * 1.5
+                       this.fontWeightOfTextPickerInTheListItem = FontWeight.Bold
+                       this.dividerOfTextPickerInTheListItem = {
+                         strokeWidth: 1,
+                         startMargin: 5,
+                         endMargin: 5,
+                         color: this.icon_emphasize
+                       }
+                       this.itemHeightOfTextPickerInTheListItem = FONT_SIZE_16 * 2
+                       this.gradientHeightOfTextPickerInTheListItem = FONT_SIZE_16 * 2
                      } else if (event.type === TouchType.Up){
-                       ctx.animateTo({
-                         duration: this.uiConfig.animationSpeed,
-                         curve: Curve.Ease
-                       }, () => {
-                         this.heightOfTextPickerInTheListItem = LIST_ITEM_HEIGHT
-                         this.fontSizeOfTextPickerInTheListItem = FONT_SIZE_16
-                         this.fontWeightOfTextPickerInTheListItem = FontWeight.Medium
-                         this.dividerOfTextPickerInTheListItem = null
-                         this.itemHeightOfTextPickerInTheListItem = FONT_SIZE_16 * 1.5
-                         this.gradientHeightOfTextPickerInTheListItem = FONT_SIZE_16
-                       })
+                       this.heightOfTextPickerInTheListItem = LIST_ITEM_HEIGHT
+                       this.fontSizeOfTextPickerInTheListItem = FONT_SIZE_16
+                       this.fontWeightOfTextPickerInTheListItem = FontWeight.Medium
+                       this.dividerOfTextPickerInTheListItem = null
+                       this.itemHeightOfTextPickerInTheListItem = FONT_SIZE_16 * 1.5
+                       this.gradientHeightOfTextPickerInTheListItem = FONT_SIZE_16
                      }
                    })
                    .onChange((value: string | string[], index: number | number[]) => {
@@ -391,19 +364,14 @@ struct Notice {
                .height(this.heightOfTextPickerInTheListItem)
                .borderRadius(BORDER_RADIUS_20)
                .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
-               .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Ease })
              }
              // 提醒时间设置行 End
            }
            .ColumnStyle()
            .onClick( ()=> {
              if (!this.EnabledTimenotice) {
-               // 展开提醒时间设置行 显式动画
-               this.getUIContext()?.animateTo({
-                 duration: this.uiConfig.animationSpeed
-               }, () => {
-                 this.EnabledTimenotice = !this.EnabledTimenotice
-               })
+               this.EnabledTimenotice = !this.EnabledTimenotice
+
              }
            })
            // 时间提醒与时间设置Column End
@@ -474,6 +442,7 @@ export struct CellularDataReminder {
         ListItem() {
           Row() {
             toggleRowList({
+              enableTransition: false,
               title: $r('app.string.cellular_data_reminder'),
               icons: $r('sys.symbol.mobiledata'),
               subtitle: $r('app.string.cellular_data_reminder_subtitle')
@@ -483,25 +452,16 @@ export struct CellularDataReminder {
                 .selectedColor(this.icon_emphasize)
                 .margin({right: 12})
                 .onChange((isOn: boolean) => {
-                  // 展开流量提醒设置列表行 显式动画
-                  this.getUIContext()?.animateTo({
-                    duration: this.uiConfig.animationSpeed,
-                    curve: Curve.Ease
-                  }, () => {
-                    this.EnableCellularDataReminder = isOn
-                  })
+                  this.EnableCellularDataReminder = isOn
+
                 })
             }
           }
           .RowStyle()
           .margin({bottom: 10})
           .onClick( ()=> {
-            // 展开流量提醒设置列表行 显式动画
-            this.getUIContext()?.animateTo({
-              duration: this.uiConfig.animationSpeed
-            }, () => {
-              this.EnableCellularDataReminder = !this.EnableCellularDataReminder
-            })
+            this.EnableCellularDataReminder = !this.EnableCellularDataReminder
+
           })
         }
         if(this.EnableCellularDataReminder) {
@@ -509,6 +469,7 @@ export struct CellularDataReminder {
           ListItem() {
             Column() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.per_hour_notice'),
                 subtitle: $r('app.string.per_hour_notice_subtitle')
               }) {
@@ -517,13 +478,8 @@ export struct CellularDataReminder {
                   .selectedColor(this.icon_emphasize)
                   .margin({right: 12})
                   .onChange((isOn: boolean) => {
-                    // 展开每小时通知流量设置行 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.perHourNotice = isOn
-                    })
+                    this.perHourNotice = isOn
+
                   })
               }
               if(this.perHourNotice) {
@@ -545,12 +501,8 @@ export struct CellularDataReminder {
             .margin({bottom: 10})
             .onClick( ()=> {
               if (!this.perHourNotice) {
-                // 展开每小时通知流量设置行 显式动画
-                this.getUIContext()?.animateTo({
-                  duration: this.uiConfig.animationSpeed
-                }, () => {
-                  this.perHourNotice = !this.perHourNotice
-                })
+                this.perHourNotice = !this.perHourNotice
+
               }
             })
           }
@@ -558,6 +510,7 @@ export struct CellularDataReminder {
           ListItem() {
             Column() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.per_day_notice'),
                 subtitle: $r('app.string.per_day_notice_subtitle')
               }) {
@@ -566,13 +519,8 @@ export struct CellularDataReminder {
                   .selectedColor(this.icon_emphasize)
                   .margin({right: 12})
                   .onChange((isOn: boolean) => {
-                    // 展开每日通知流量设置行 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.perDayNotice = isOn
-                    })
+                    this.perDayNotice = isOn
+
                   })
               }
               if(this.perDayNotice) {
@@ -594,12 +542,8 @@ export struct CellularDataReminder {
             .margin({bottom: 10})
             .onClick( ()=> {
               if (!this.perDayNotice) {
-                // 展开每日通知流量设置行 显式动画
-                this.getUIContext()?.animateTo({
-                  duration: this.uiConfig.animationSpeed
-                }, () => {
-                  this.perDayNotice = !this.perDayNotice
-                })
+                this.perDayNotice = !this.perDayNotice
+
               }
             })
           }
@@ -607,6 +551,7 @@ export struct CellularDataReminder {
           ListItem() {
             Column() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.per_week_notice'),
                 subtitle: $r('app.string.per_week_notice_subtitle')
               }) {
@@ -615,13 +560,8 @@ export struct CellularDataReminder {
                   .selectedColor(this.icon_emphasize)
                   .margin({right: 12})
                   .onChange((isOn: boolean) => {
-                    // 展开每周通知流量设置行 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.perWeekNotice = isOn
-                    })
+                    this.perWeekNotice = isOn
+
                   })
               }
               if(this.perWeekNotice) {
@@ -643,12 +583,8 @@ export struct CellularDataReminder {
             .margin({bottom: 10})
             .onClick( ()=> {
               if (!this.perWeekNotice) {
-                // 展开每周通知流量设置行 显式动画
-                this.getUIContext()?.animateTo({
-                  duration: this.uiConfig.animationSpeed
-                }, () => {
-                  this.perWeekNotice = !this.perWeekNotice
-                })
+                this.perWeekNotice = !this.perWeekNotice
+
               }
             })
           }
@@ -656,6 +592,7 @@ export struct CellularDataReminder {
           ListItem() {
             Column() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.per_month_notice'),
                 subtitle: $r('app.string.per_month_notice_subtitle')
               }) {
@@ -664,13 +601,8 @@ export struct CellularDataReminder {
                   .selectedColor(this.icon_emphasize)
                   .margin({right: 12})
                   .onChange((isOn: boolean) => {
-                    // 展开每月通知流量设置行 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.perMonthNotice = isOn
-                    })
+                    this.perMonthNotice = isOn
+
                   })
               }
               if(this.perMonthNotice) {
@@ -692,12 +624,8 @@ export struct CellularDataReminder {
             .margin({bottom: 10})
             .onClick( ()=> {
               if (!this.perMonthNotice) {
-                // 展开每月通知流量设置行 显式动画
-                this.getUIContext()?.animateTo({
-                  duration: this.uiConfig.animationSpeed
-                }, () => {
-                  this.perMonthNotice = !this.perMonthNotice
-                })
+                this.perMonthNotice = !this.perMonthNotice
+
               }
             })
           }
@@ -705,6 +633,7 @@ export struct CellularDataReminder {
           ListItem() {
             Column() {
               toggleRowList({
+                enableTransition: false,
                 title: $r('app.string.total_data_notice'),
                 subtitle: $r('app.string.total_data_notice_subtitle')
               }) {
@@ -713,13 +642,8 @@ export struct CellularDataReminder {
                   .selectedColor(this.icon_emphasize)
                   .margin({right: 12})
                   .onChange((isOn: boolean) => {
-                    // 展开总量通知流量设置行 显式动画
-                    this.getUIContext()?.animateTo({
-                      duration: this.uiConfig.animationSpeed,
-                      curve: Curve.Ease
-                    }, () => {
-                      this.totalDataNotice = isOn
-                    })
+                    this.totalDataNotice = isOn
+
                   })
               }
               if(this.totalDataNotice) {
@@ -742,12 +666,8 @@ export struct CellularDataReminder {
             .margin({bottom: 10})
             .onClick( ()=> {
               if (!this.totalDataNotice) {
-                // 展开总量通知流量设置行 显式动画
-                this.getUIContext()?.animateTo({
-                  duration: this.uiConfig.animationSpeed
-                }, () => {
-                  this.totalDataNotice = !this.totalDataNotice
-                })
+                this.totalDataNotice = !this.totalDataNotice
+
               }
             })
           }
@@ -765,7 +685,7 @@ export struct CellularDataReminder {
     //.hideToolBar(true)
     .backgroundColor($r('app.color.background'))
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
