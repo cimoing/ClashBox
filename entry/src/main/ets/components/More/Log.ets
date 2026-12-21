@@ -90,7 +90,7 @@ struct Log {
                     if (item.logSkip) {
                       // 需要跳转详情
                       skipRowList({
-                        title: `Info ${timestampToDateTime(item.logTime * 1000)}`,
+                        title: `${item.logType} ${timestampToDateTime(item.logTime * 1000)}`,
                         subtitle: `${item.LogDetails}`,
                         tips: this.logTipsBuilder
                       }).onClick(() => {
