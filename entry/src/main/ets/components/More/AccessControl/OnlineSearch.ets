@@ -100,6 +100,7 @@ struct OnlineSearch {
         showBackButton: true,
         title: $r('app.string.online_search'),
         pathStack: this.addPageInfos,
+        animatedPop: true,
         extraBuilder: () => {
           this.statusIndicatorBuilder()
         }

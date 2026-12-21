@@ -22,7 +22,6 @@ struct settingsListItem {
         .fontSize(24)
         .margin({right: 10, left: 12})
         .fontColor([this.icon_emphasize])
-        .transition(customAnimationUtil.isScaleTranIcon(10,this.uiConfig))
       Flex({
         direction: FlexDirection.Column,
         space:{main: LengthMetrics.vp(2)},

@@ -517,14 +517,6 @@
       "value": "配置監聽路由地址"
     },
     {
-      "name": "query_ip_region",
-      "value": "查詢IP地區"
-    },
-    {
-      "name": "query_ip_region_Subtitle",
-      "value": "使用第三方API查詢IP所在地區"
-    },
-    {
       "name": "Diversion_Strategy",
       "value": "分流策略"
     },
@@ -1159,18 +1151,6 @@
     {
       "name": "kernel_subtitle",
       "value": "目前使用 mihomo 核心"
-    },
-    {
-      "name": "query_ip_region_placeholder",
-      "value": "支援IPv4和IPv6地址，按回車鍵查詢"
-    },
-    {
-      "name": "ip_address_query_tips",
-      "value": "IP地址查詢中"
-    },
-    {
-      "name": "ip_address_query_success_tips",
-      "value": "IP地址查詢成功"
     },
     {
       "name": "favorite_configuration_tips",
@@ -1955,10 +1935,6 @@
     {
       "name": "not_open",
       "value": "項目倉庫暫未開放"
-    },
-    {
-      "name": "ip_address_query_fail_tips",
-      "value": "IP地址查詢失敗，請檢查指定地址能否正常訪問"
     },
     {
       "name": "enter_search",

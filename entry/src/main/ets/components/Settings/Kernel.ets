@@ -35,7 +35,6 @@ struct Kernel {
               .height(48)
               .borderRadius(15)
               .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
-              .transition(customAnimationUtil.isScaleTranIcon(10,this.uiConfig))
             Column() {
               Text('mihomo')
                 .fontWeight(FontWeight.Bold)

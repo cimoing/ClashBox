@@ -8,7 +8,7 @@ import {
   getAppearance,
 } from "../../common/entity/Constants"
 import TopBuilder from "./TopBuilder"
-import { curves, SymbolGlyphModifier } from "@kit.ArkUI"
+import { SymbolGlyphModifier } from "@kit.ArkUI"
 import { abilityAccessCtrl, common } from "@kit.AbilityKit"
 import { font_primary, menuRowList, toggleRowList } from "../Common/Common"
 import { UIConfig } from "../../entryability/AppState"
@@ -156,6 +156,7 @@ struct Appearance {
           Column() {
             // 主题色
             menuRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.paintpalette_fill'),
               title: $r('app.string.theme_color'),
               // 确保this指向父组件
@@ -166,6 +167,7 @@ struct Appearance {
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             // 深色模式
             menuRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.circle_righthalf_inset_filled'),
               title: $r('app.string.dark_mode'),
               // 确保this指向父组件
@@ -177,6 +179,7 @@ struct Appearance {
             // 背景模糊
             Row() {
               toggleRowList({
+                enableTransition: false,
                 icons: $r('sys.symbol.rectangle_on_rectangle_fill'),
                 title: $r('app.string.blurred_background'),
                 subtitle: $r('app.string.blurred_background_subtitle'),
@@ -188,17 +191,14 @@ struct Appearance {
                   .margin({right: 12})
               }
             }.onClick(()=> {
-              // 打开背景模糊 显式动画
-              this.getUIContext()?.animateTo({
-                duration: this.uiConfig.animationSpeed
-              }, () => {
-                this.uiConfig.isBlurr = !this.uiConfig.isBlurr
-              })
+              this.uiConfig.isBlurr = !this.uiConfig.isBlurr
+
             })
             // 分割线
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             // 动画速度
             menuRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.livephoto'),
               title: $r('app.string.animation_speed'),
               subtitle: $r('app.string.animation_speed_subtitle'),
@@ -218,6 +218,7 @@ struct Appearance {
             // 主页问候
             Row() {
               toggleRowList({
+                enableTransition: false,
                 icons: $r('sys.symbol.message'),
                 title: $r('app.string.homepage_greetings'),
                 subtitle: $r('app.string.homepage_greetings_subtitle'),
@@ -229,18 +230,15 @@ struct Appearance {
                   .margin({right: 12})
               }
             }.onClick(()=> {
-              // 打开主页问候 显式动画
-              this.getUIContext()?.animateTo({
-                duration: ANIMATION_DURATION_300
-              }, () => {
-                this.uiConfig.isGreeting = !this.uiConfig.isGreeting
-              })
+              this.uiConfig.isGreeting = !this.uiConfig.isGreeting
+
             })
             // 分割线
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             // 代理页按钮
             Row() {
               toggleRowList({
+                enableTransition: false,
                 icons: $r('sys.symbol.circle_filled_and_circle'),
                 rowEnabled: this.uiConfig.tabStyle != 'float',
                 title: $r('app.string.proxy_open_button'),
@@ -254,12 +252,8 @@ struct Appearance {
               }
             }.enabled(!(this.uiConfig.tabStyle == 'float' && this.apiVersionEnable))
             .onClick(()=> {
-              // 打开代理页按钮 显式动画
-              this.getUIContext()?.animateTo({
-                duration: ANIMATION_DURATION_300
-              }, () => {
-                this.uiConfig.needProxyStart = !this.uiConfig.needProxyStart
-              })
+              this.uiConfig.needProxyStart = !this.uiConfig.needProxyStart
+
             })
             // 分割线
             Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
@@ -267,6 +261,7 @@ struct Appearance {
               // 适人握持(动作感知)
               Row() {
                 toggleRowList({
+                  enableTransition: false,
                   icons: $r('sys.symbol.hand_draw'),
                   title: $r('app.string.holding_hand_gesture'),
                   subtitle: $r('app.string.holding_hand_gesture_subtitle'),
@@ -277,32 +272,28 @@ struct Appearance {
                     .hitTestBehavior(HitTestMode.None)
                     .margin({right: 12})
                 }
-              }.onClick(() => {
-                // 显式动画
-                this.getUIContext()?.animateTo({
-                  duration: ANIMATION_DURATION_300
-                }, async () => {
-                  this.uiConfig.isHoldingHand = !this.uiConfig.isHoldingHand
-                  // 首次使用 -> 需要授权
-                  if (this.uiConfig.isHoldingHand) {
-                    const atManager = abilityAccessCtrl.createAtManager();
-                    await atManager.requestPermissionsFromUser(this.context, ['ohos.permission.DETECT_GESTURE']).catch(() => {
-                      Xb_ToastUtil.showToast({
-                        message: "当前设备不支持"
-                      })
-                    });
-                    holdingHandleUtil.start()
-                    hilog.error(0x4514, 'HoldingHandleUtil', `适人握持事件已订阅`);
-                  } else {
-                    holdingHandleUtil.stop()
-                  }
-                })
+              }.onClick(async () => {
+                this.uiConfig.isHoldingHand = !this.uiConfig.isHoldingHand
+                // 首次使用 -> 需要授权
+                if (this.uiConfig.isHoldingHand) {
+                  const atManager = abilityAccessCtrl.createAtManager();
+                  await atManager.requestPermissionsFromUser(this.context, ['ohos.permission.DETECT_GESTURE']).catch(() => {
+                    Xb_ToastUtil.showToast({
+                      message: "当前设备不支持"
+                    })
+                  });
+                  holdingHandleUtil.start()
+                  hilog.error(0x4514, 'HoldingHandleUtil', `适人握持事件已订阅`);
+                } else {
+                  holdingHandleUtil.stop()
+                }
               })
               // 分割线
               Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
             }
             // 悬浮按钮位置
             menuRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.local_fill'),
               title: $r('app.string.suspension_button_position'),
               rowEnabled: !this.uiConfig.isHoldingHand,
@@ -315,6 +306,7 @@ struct Appearance {
             // Tab栏样式
             if (this.apiVersionEnable) {
               menuRowList({
+                enableTransition: false,
                 icons: $r('sys.symbol.circle_on_circle_filled'),
                 title: $r('app.string.tab_style'),
                 // 确保this指向父组件
@@ -326,6 +318,7 @@ struct Appearance {
             }
             // 字符串显示权重
             menuRowList({
+              enableTransition: false,
               icons: $r('sys.symbol.list_square_bill'),
               title: $r('app.string.string_display_preferences'),
               // 确保this指向父组件
@@ -337,6 +330,7 @@ struct Appearance {
               Row().height(0.5).backgroundColor($r('app.color.divider')).width('93%')
               // 关闭窗口
               menuRowList({
+                enableTransition: false,
                 icons: $r('sys.symbol.wrench_and_screwdriver'),
                 title: $r('app.string.exit_window'),
                 // 确保this指向父组件
@@ -420,11 +414,9 @@ struct Appearance {
           })
             .selected(this.uiConfig.buttonPositionIndex === index)
             .onChange((selected) => {
-              animateTo(this.uiConfig.isAnimation ? { duration: this.uiConfig.animationSpeed, curve: curves.springMotion() } : null, () => {
-                // 持久化按钮位置
-                this.uiConfig.buttonPositionIndex = index
-                this.switchButtonPosition(index)
-              })
+              // 持久化按钮位置
+              this.uiConfig.buttonPositionIndex = index
+              this.switchButtonPosition(index)
               // UI刷新
               this.EnableButtonPositionText = menuItem.title
             })

@@ -446,7 +446,7 @@ export struct AboutXBStudio {
     .backgroundColor($r('app.color.background'))
     .hideTitleBar(true)
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
@@ -487,7 +487,6 @@ export struct AboutCollaborators {
                   .height(48)
                   .borderRadius(100)
                   .interpolation(ImageInterpolation.High)
-                  .transition(customAnimationUtil.isScaleTranIcon(10,this.uiConfig))
                 Column() {
                   // 名字
                   Text(item.title)
@@ -560,7 +559,7 @@ export struct AboutCollaborators {
     .backgroundColor($r('app.color.background'))
     .hideTitleBar(true)
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
@@ -626,7 +625,7 @@ export struct ThirdServices {
     .backgroundColor($r('app.color.background'))
     .hideTitleBar(true)
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
@@ -693,7 +692,7 @@ export struct UseGuidance {
     .backgroundColor($r('app.color.background'))
     .hideTitleBar(true)
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
@@ -837,7 +836,7 @@ export struct FAQ {
     .backgroundColor($r('app.color.background'))
     .hideTitleBar(true)
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
@@ -989,7 +988,7 @@ export struct CheckUpdate {
     .backgroundColor($r('app.color.background'))
     .hideTitleBar(true)
     .onBackPressed(() => {
-      this.SettingsPageInfos.pop(true)
+      this.SettingsPageInfos.pop(false)
       return true
     })
   }
