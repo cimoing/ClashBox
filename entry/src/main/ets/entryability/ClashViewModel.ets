@@ -251,7 +251,6 @@ export class ClashViewModel {
   delayMap: Map<string, DelayInfo> = new Map()
   /** 同一节点测速进行中时复用结果，避免卡片 800ms 定时器叠加重入 */
   private delayTesting: Set<string> = new Set()
-  private readonly delayTestConcurrency: number = 6
   private readonly delayTestTimeoutMs: number = 5000
   /** HY2/TUIC 等 UDP 协议首次 QUIC 握手更慢，3s 容易误判超时 */
   private readonly delayTestUdpTimeoutMs: number = 8000
@@ -331,12 +330,9 @@ export class ClashViewModel {
       }
       return result
     }
-    for (let start = 0; start < list.length; start += this.delayTestConcurrency) {
-      const chunk = list.slice(start, start + this.delayTestConcurrency)
-      const chunkResult = await Promise.all(chunk.map((item: ProxyItem) => this.testDelay(item.name)))
-      for (let j = 0; j < chunkResult.length; j++) {
-        result[start + j] = chunkResult[j]
-      }
+    // 按列表顺序逐个测试，等当前节点完成后再测下一个
+    for (let i = 0; i < list.length; i++) {
+      result[i] = await this.testDelay(list[i].name)
     }
     let appConfig = AppStorage.get<AppConfig>("appConfig")
     if (appConfig?.proxySort === ProxySort.Delay) {
