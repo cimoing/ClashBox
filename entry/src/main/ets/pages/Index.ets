@@ -83,7 +83,6 @@ import { Xb_GoToWeb } from 'xb_components/src/main/ets/utils/JumpTo'
 import { notificationManager } from '@kit.NotificationKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { cardManager } from '../common/utils/CardManageUtil'
-import LiveViewUtil from '../common/utils/LiveViewUtil'
 import { UpdateLog } from '../components/Start/UpdateLog'
 import { Xb_AnimationStyle } from 'xb_components';
 import { getJsonArrayType } from '../common/entity/utils';
@@ -875,14 +874,6 @@ struct Index {
     // 初始化配置列表
     await this.awaitInit()
 
-    // 初始化实况窗
-/*    const isLive = await LiveViewUtil.init(this.getUIContext().getHostContext()!)
-    if (isLive) {
-      console.log(`LiveViewUtil 实况窗初始化成功`)
-    } else {
-      console.error(`LiveViewUtil 实况窗初始化失败`)
-    }*/
-
     // 更新应用版本号
     const packageInfo = await getPackageInfo()
     AppState.versionCode = packageInfo.versionCode
@@ -975,12 +966,6 @@ struct Index {
           hilog.info(0xFF00, 'NotificationUtils', `文本通知ID: ${this.noticeJob}发布错误: ${err} `);
         }
       }
-      // 发布实况窗
-      LiveViewUtil.startLiveView().then((result) => {
-        console.log(`LiveViewUtil 实况窗启动 result: ${result.resultCode} message: ${result.message}`)
-      }).catch((err: BusinessError) => {
-        console.error(`LiveViewUtil 实况窗启动失败：name: ${err.name} message: ${err.message} code: ${err.code}`)
-      })
 
     })
     // 停止Clash后
@@ -990,12 +975,6 @@ struct Index {
       if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
         Xb_NotificationUtils.cancelNotification(this.noticeJob)
       }
-      // 关闭实况窗
-      LiveViewUtil.stopLiveView().then((result) => {
-        console.log(`LiveViewUtil 实况窗停止 result: ${result.resultCode} message: ${result.message}`)
-      }).catch((err: BusinessError) => {
-        console.error(`LiveViewUtil 实况窗停止失败：name: ${err.name} message: ${err.message} code: ${err.code}`)
-      })
       // 代理计时器重置
       this.proxyStartingDuration = ''
       // 速度卡片重置
