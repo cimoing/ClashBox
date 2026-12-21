@@ -25,7 +25,7 @@ import {
   convertMillisecondsToTimeGap,
 } from '../common/entity/Constants'
 import { ProxyItem, ProxyData, ProxyGroupItemDataSource, ProxyItemDataSource } from '../common/datasources/ProxyData'
-import { ClashConfig, IpInfo, Profile, ProxyMode } from 'proxy_core'
+import { ClashConfig, IpInfo, LogInfo, Profile, ProxyMode } from 'proxy_core'
 import { EventHub, EventKey } from '../common/EventHub'
 import ClashViewModel from '../entryability/ClashViewModel'
 import { AppConfig, AppFlowingState, AppState, getPackageInfo, UIConfig } from '../entryability/AppState'
@@ -1002,6 +1002,17 @@ struct Index {
         })
       })
     })
+    EventHub.on(EventKey.AppLog, (log: LogInfo) => {
+      if (this.appConfig.enableLogger === false) {
+        return
+      }
+      this.logListData.push({
+        logType: log.logLevel,
+        logTime: log.time,
+        LogDetails: log.payload,
+        logSkip: log.payload.length > 30
+      })
+    })
     // 获取代理分组事件
     EventHub.on(EventKey.FetchProxyGroup, async () => {
       if (this.appConfig.currentProfileId) {
@@ -1120,6 +1131,7 @@ struct Index {
     EventHub.off(EventKey.ExportLog)
     EventHub.off(EventKey.ClearLog)
     EventHub.off(EventKey.StartLog)
+    EventHub.off(EventKey.AppLog)
     EventHub.off(EventKey.LoadConfigStr)
     EventHub.off(EventKey.SwitchButtonPosition)
   }

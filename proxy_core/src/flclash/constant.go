@@ -95,6 +95,7 @@ type MessageType string
 type Delay struct {
 	Name  string `json:"name"`
 	Value int32  `json:"value"`
+	Error string `json:"error,omitempty"`
 }
 
 type Message struct {

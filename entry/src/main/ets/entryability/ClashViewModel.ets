@@ -2,6 +2,7 @@ import { ProfileRepo } from "proxy_core/src/main/ets/ProfileRepo";
 import { Context, Want } from "@kit.AbilityKit";
 import { SocketProxyService, Profile, ProfileType, UpdateConfigParams, ClashConfig, getHome,
   LogInfo,
+  LogLevel,
   Provider,
   ProxyMode,
   ProxySort} from "proxy_core";
@@ -18,7 +19,8 @@ import { sleep } from "./EntryAbility";
 import { ProxyItem } from "../common/datasources/ProxyData";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 import { readText } from "proxy_core/src/main/ets/fileUtils";
-import { AccessControl, VpnRawOptions } from "proxy_core/src/main/ets/rpc/IClashManager";
+import { AccessControl, HealthCheckResult, VpnRawOptions } from "proxy_core/src/main/ets/rpc/IClashManager";
+import { url } from "@kit.ArkTS";
 import { cardManager } from "../common/utils/CardManageUtil";
 import { PROXY_STARTED_DURATION_INIT_VALUE } from "../common/entity/Constants";
 import { Timer } from "../common/utils/HHmmssTimer";
@@ -289,28 +291,71 @@ export class ClashViewModel {
     this.delayMap.set(proxyName, { name: proxyName, delay: delay } as DelayInfo)
   }
 
+  private delayTestTarget(testUrl: string): string {
+    try {
+      const parsed = url.URL.parseURL(testUrl)
+      const host = parsed.hostname
+      let port = parsed.port
+      if (port === undefined || port === "") {
+        port = parsed.protocol === "http:" ? "80" : "443"
+      }
+      return `${host}:${port}`
+    } catch (e) {
+      return testUrl
+    }
+  }
+
+  private appendDelayLog(message: string): void {
+    console.info(message)
+    hilog.info(0x0000, "DelayTest", "%{public}s", message)
+    const log = new LogInfo()
+    log.logLevel = LogLevel.Info
+    log.payload = message
+    log.time = Math.floor(Date.now() / 1000)
+    EventHub.sendEvent(EventKey.AppLog, log)
+  }
+
+  private delayFailureReason(result: HealthCheckResult): string {
+    if (result.error !== undefined && result.error !== "") {
+      return result.error
+    }
+    return "内核返回失败，未附带原因"
+  }
+
   async testDelay(proxyName: string): Promise<number>{
     if (this.delayTesting.has(proxyName)) {
       return this.delayMap.get(proxyName)?.delay ?? 0
     }
     this.delayTesting.add(proxyName)
+    const proxyType = this.proxyTypeOf(proxyName)
+    const testUrl = this.currentDelayTestUrl()
+    const timeout = this.delayTimeoutOf(proxyName)
+    const target = this.delayTestTarget(testUrl)
+    const startedAt = Date.now()
     try {
       EventHub.sendEvent(EventKey.TestDelay, { name: proxyName, delay: 0 } as DelayInfo)
+      this.appendDelayLog(`延迟测试开始 节点=${proxyName} 类型=${proxyType === "" ? "未知" : proxyType} 地址=${testUrl} 目标=${target} 超时=${timeout}ms`)
       // 内核找不到节点时会立刻返回 -1，界面会显示成 timeout。先确认配置已进内核。
       if (!(await this.vpnConfigIsLoad())) {
         const loaded = await this.ensureConfigLoaded('testDelay')
         if (!loaded) {
-          console.warn(`延迟测试失败 ${proxyName}: 核心配置未加载`)
+          this.appendDelayLog(`延迟测试失败 节点=${proxyName} 类型=${proxyType === "" ? "未知" : proxyType} 目标=${target} 耗时=${Date.now() - startedAt}ms 原因=核心配置未加载`)
           this.publishDelay(proxyName, -1)
           return -1
         }
       }
-      let delay = await this.socketProxy.healthCheck(proxyName, this.delayTimeoutOf(proxyName), this.currentDelayTestUrl())
-      this.publishDelay(proxyName, delay)
-      return delay;
+      let result = await this.socketProxy.healthCheck(proxyName, timeout, testUrl)
+      const elapsed = Date.now() - startedAt
+      if (result.value < 0) {
+        this.appendDelayLog(`延迟测试失败 节点=${proxyName} 类型=${proxyType === "" ? "未知" : proxyType} 地址=${testUrl} 目标=${target} 超时=${timeout}ms 耗时=${elapsed}ms 原因=${this.delayFailureReason(result)}`)
+      } else {
+        this.appendDelayLog(`延迟测试成功 节点=${proxyName} 类型=${proxyType === "" ? "未知" : proxyType} 地址=${testUrl} 目标=${target} 耗时=${elapsed}ms 延迟=${result.value}ms`)
+      }
+      this.publishDelay(proxyName, result.value)
+      return result.value;
     } catch (e) {
       const err = e as Error
-      console.warn(`延迟测试失败 ${proxyName}: ${err.message ?? e}`)
+      this.appendDelayLog(`延迟测试失败 节点=${proxyName} 类型=${proxyType === "" ? "未知" : proxyType} 地址=${testUrl} 目标=${target} 超时=${timeout}ms 耗时=${Date.now() - startedAt}ms 原因=${err.message ?? e}`)
       this.publishDelay(proxyName, -1)
     } finally {
       this.delayTesting.delete(proxyName)
@@ -324,16 +369,24 @@ export class ClashViewModel {
       result.push(-1)
     }
     if (!(await this.ensureConfigLoaded('testAllDelay'))) {
-      console.warn('批量延迟测试取消: 核心配置未加载')
+      this.appendDelayLog('延迟测试取消 原因=核心配置未加载')
       for (let i = 0; i < list.length; i++) {
         this.publishDelay(list[i].name, -1)
       }
       return result
     }
+    this.appendDelayLog(`延迟测试开始按顺序测试 ${list.length} 个节点 地址=${this.currentDelayTestUrl()} 目标=${this.delayTestTarget(this.currentDelayTestUrl())}`)
     // 按列表顺序逐个测试，等当前节点完成后再测下一个
     for (let i = 0; i < list.length; i++) {
       result[i] = await this.testDelay(list[i].name)
     }
+    let successCount = 0
+    for (let i = 0; i < result.length; i++) {
+      if (result[i] >= 0) {
+        successCount++
+      }
+    }
+    this.appendDelayLog(`延迟测试全部完成 总数=${list.length} 成功=${successCount} 失败=${list.length - successCount}`)
     let appConfig = AppStorage.get<AppConfig>("appConfig")
     if (appConfig?.proxySort === ProxySort.Delay) {
       EventHub.sendEvent(EventKey.FetchProxyGroup)
