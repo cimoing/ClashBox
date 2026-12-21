@@ -307,34 +307,41 @@ struct ProxyPage {
             })
           }
 
-          // 悬浮代理测速按钮 START — 按位置选择转场与按钮顺序，三元简化判断
+          // 悬浮代理测速按钮 START — 跟随适人握持/按钮位置左右切换
           if (!this.isPXSecScreen && this.uiConfig.isFloatButtonVisible) {
-            Row({ space: 7 }) {
-              // 判断是否需要显示启动按钮
-              if (this.uiConfig.buttonPositionIndex !== 1 &&
-                this.uiConfig.needProxyStart &&
-                this.uiConfig.tabStyle == 'custom') {
-                // 左侧按钮
-                if (this.uiConfig.buttonPositionIndex === 2) {
-                  this.startButton()
+            Column() {
+              Row({ space: 7 }) {
+                // 判断是否需要显示启动按钮
+                if (this.uiConfig.buttonPositionIndex !== 1 &&
+                  this.uiConfig.needProxyStart &&
+                  this.uiConfig.tabStyle == 'custom') {
+                  // 左侧按钮
+                  if (this.uiConfig.buttonPositionIndex === 2) {
+                    this.startButton()
+                  }
+                  this.delayButton()
+                  // 右侧按钮
+                  if (this.uiConfig.buttonPositionIndex === 0) {
+                    this.startButton()
+                  }
+                } else {
+                  this.delayButton()
                 }
-                this.delayButton()
-                // 右侧按钮
-                if (this.uiConfig.buttonPositionIndex === 0) {
-                  this.startButton()
-                }
-              } else {
-                this.delayButton()
-              }
-            }.height(50)
-            .alignItems(VerticalAlign.Center)
-            .backgroundColor(Color.Transparent)
-            .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
-            .margin({
-              bottom: Xb_TabBarVertical(this.widthBp, this.heightBp) || this.uiConfig.tabStyle == 'custom' ? 15 : this.bottomRectHeight == 0 ? 85 : this.bottomRectHeight + 63.5,
-              right: $r('app.integer.vp_proxy_start_button_left_right_margin'),
-              left: $r('app.integer.vp_proxy_start_button_left_right_margin')
-            })
+              }.height(50)
+              .alignItems(VerticalAlign.Center)
+              .backgroundColor(Color.Transparent)
+              .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
+              .margin({
+                bottom: Xb_TabBarVertical(this.widthBp, this.heightBp) || this.uiConfig.tabStyle == 'custom' ? 15 : this.bottomRectHeight == 0 ? 85 : this.bottomRectHeight + 63.5,
+                right: $r('app.integer.vp_proxy_start_button_left_right_margin'),
+                left: $r('app.integer.vp_proxy_start_button_left_right_margin')
+              })
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.End)
+            .alignItems(this.getDelayButtonHorizontalAlign())
+            .hitTestBehavior(HitTestMode.Transparent)
           }
           // 悬浮代理测速按钮 END
         }
@@ -499,6 +506,17 @@ struct ProxyPage {
       }
     }
     .width('100%')
+  }
+
+  /** 测速按钮水平位置：0 右侧、1 中间、2 左侧，与适人握持同步 */
+  getDelayButtonHorizontalAlign(): HorizontalAlign {
+    if (this.uiConfig.buttonPositionIndex === 2) {
+      return HorizontalAlign.Start
+    }
+    if (this.uiConfig.buttonPositionIndex === 1) {
+      return HorizontalAlign.Center
+    }
+    return HorizontalAlign.End
   }
 
   aboutToAppear(): void {
