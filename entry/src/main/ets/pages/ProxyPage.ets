@@ -521,7 +521,7 @@ struct ProxyPage {
       Xb_ToastUtil.showToast({ message: $r('app.string.Test_Delay_Tip') })
       let results: number[] = []
       try {
-        results = await ClashViewModel.testAllDelay(this.proxyGroups.getData(this.currentProxyIndex).proxies as ProxyItem[])
+        results = await ClashViewModel.testAllDelay(this.collectAllProxyItems())
         console.log(`ProxySort results: ${JSON.stringify(results)}`)
         // 测速完成后如果配置为延迟排序则触发一次排序事件
         if (this.appConfig.proxySort === ProxySort.Delay && results) {
@@ -549,6 +549,25 @@ struct ProxyPage {
     EventHub.off(EventKey.TestAllDelay)
     EventHub.off(EventKey.TestDelay)
     this.uiConfig.ShowDelayPop = this.isShowDelayPop
+  }
+
+  /** 收集所有分组中的节点，按名称去重，供测速按钮一次测完全部节点 */
+  collectAllProxyItems(): ProxyItem[] {
+    const seen = new Set<string>()
+    const list: ProxyItem[] = []
+    const groups = this.proxyGroups.getAllData()
+    for (let i = 0; i < groups.length; i++) {
+      const proxies = groups[i].proxies
+      for (let j = 0; j < proxies.length; j++) {
+        const item = proxies[j] as ProxyItem
+        if (!item?.name || seen.has(item.name)) {
+          continue
+        }
+        seen.add(item.name)
+        list.push(item)
+      }
+    }
+    return list
   }
 
   changeProxy(group: string, item: ProxyItem) {
