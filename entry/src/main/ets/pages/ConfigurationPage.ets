@@ -326,15 +326,22 @@ struct ConfigurationPage {
           }
         }
 
-        // 悬浮新增配置按钮 START — 按位置选择转场方向，三元简化判断
+        // 悬浮新增配置按钮 START — 跟随适人握持/按钮位置左右切换
         if (this.uiConfig.isFloatButtonVisible) {
-          if (!this.isPXSecScreen && this.uiConfig.tabStyle == 'custom') {
-            RoundButton({ Icon2: $r('sys.symbol.plus') })
-              .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
-              .onClick(() => { EventHub.sendEvent(EventKey.AddConfig) })
-          } else {
-            this.FloatAddButton()
+          Column() {
+            if (!this.isPXSecScreen && this.uiConfig.tabStyle == 'custom') {
+              RoundButton({ Icon2: $r('sys.symbol.plus') })
+                .transition(customAnimationUtil.getFloatButtonTransition(this.uiConfig, this.uiConfig.buttonPositionIndex))
+                .onClick(() => { EventHub.sendEvent(EventKey.AddConfig) })
+            } else {
+              this.FloatAddButton()
+            }
           }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.End)
+          .alignItems(this.getAddButtonHorizontalAlign())
+          .hitTestBehavior(HitTestMode.Transparent)
         }
         // 悬浮新增配置按钮 END
       }
@@ -699,6 +706,17 @@ struct ConfigurationPage {
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 添加配置按钮水平位置：0 右侧、1 中间、2 左侧，与适人握持同步 */
+  getAddButtonHorizontalAlign(): HorizontalAlign {
+    if (this.uiConfig.buttonPositionIndex === 2) {
+      return HorizontalAlign.Start
+    }
+    if (this.uiConfig.buttonPositionIndex === 1) {
+      return HorizontalAlign.Center
+    }
+    return HorizontalAlign.End
   }
 
   async aboutToAppear(): Promise<void> {
