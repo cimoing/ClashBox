@@ -219,7 +219,7 @@ func handleAsyncTestDelay(paramsString string, fn func(string)) {
 		}
 
 		if proxy == nil {
-			delayData.Value = -1
+			fillDelayFailure(delayData, "proxy not found")
 			data, _ := json.Marshal(delayData)
 			fn(string(data))
 			return false, nil
@@ -230,89 +230,100 @@ func handleAsyncTestDelay(paramsString string, fn func(string)) {
 			testUrl = params.TestUrl
 		}
 
+		log.Infoln("[DelayTest] start name=%s url=%s timeout=%dms", params.ProxyName, testUrl, params.Timeout)
 		delay, err := proxy.URLTest(ctx, testUrl, expectedStatus)
-		if err != nil || delay == 0 {
-			delayData.Value = -1
-			data, _ := json.Marshal(delayData)
-			fn(string(data))
-			return false, nil
-		}
-
-		delayData.Value = int32(delay)
+		fillDelayResult(delayData, delay, err)
 		data, _ := json.Marshal(delayData)
 		fn(string(data))
 		return false, nil
-		})
-		 }
+	})
+}
 
-		 func handleAsyncTestDelayBatch(paramsString string, fn func(string)) {
-		  var params = &TestDelayBatchParams{}
-		  err := json.Unmarshal([]byte(paramsString), params)
-		  if err != nil || len(params.ProxyNames) == 0 {
-		   fn("[]")
-		   return
-		  }
+func fillDelayFailure(delayData *Delay, reason string) {
+	delayData.Value = -1
+	delayData.Error = reason
+	log.Warnln("[DelayTest] %s failed: %s", delayData.Name, reason)
+}
 
-		  expectedStatus, err := utils.NewUnsignedRanges[uint16]("")
-		  if err != nil {
-		   fn("[]")
-		   return
-		  }
+func fillDelayResult(delayData *Delay, delay uint16, err error) {
+	if err != nil {
+		fillDelayFailure(delayData, err.Error())
+		return
+	}
+	if delay == 0 {
+		fillDelayFailure(delayData, "delay is 0")
+		return
+	}
+	delayData.Value = int32(delay)
+	log.Infoln("[DelayTest] %s delay=%dms", delayData.Name, delayData.Value)
+}
 
-		  testURL := constant.DefaultTestURL
-		  if params.TestURL != "" {
-		   testURL = params.TestURL
-		  }
+func handleAsyncTestDelayBatch(paramsString string, fn func(string)) {
+	var params = &TestDelayBatchParams{}
+	err := json.Unmarshal([]byte(paramsString), params)
+	if err != nil || len(params.ProxyNames) == 0 {
+		fn("[]")
+		return
+	}
 
-		  proxies := tunnel.ProxiesWithProviders()
-		  var mu sync.Mutex
-		  results := make([]Delay, 0, len(params.ProxyNames))
-		  sem := make(chan struct{}, 50)
-		  var wg sync.WaitGroup
+	expectedStatus, err := utils.NewUnsignedRanges[uint16]("")
+	if err != nil {
+		fn("[]")
+		return
+	}
 
-		  for _, proxyName := range params.ProxyNames {
-		   proxy := proxies[proxyName]
-		   if proxy == nil {
-		    mu.Lock()
-		    results = append(results, Delay{Name: proxyName, Value: -1})
-		    mu.Unlock()
-		    continue
-		   }
+	testURL := constant.DefaultTestURL
+	if params.TestURL != "" {
+		testURL = params.TestURL
+	}
 
-		   sem <- struct{}{}
-		   wg.Add(1)
-		   go func(name string, p constant.Proxy) {
-		    defer func() {
-		     <-sem
-		     wg.Done()
-		    }()
+	proxies := tunnel.ProxiesWithProviders()
+	var mu sync.Mutex
+	results := make([]Delay, 0, len(params.ProxyNames))
+	sem := make(chan struct{}, 50)
+	var wg sync.WaitGroup
 
-		    ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(params.Timeout))
-		    defer cancel()
+	for _, proxyName := range params.ProxyNames {
+		proxy := proxies[proxyName]
+		if proxy == nil {
+			mu.Lock()
+			missing := Delay{Name: proxyName}
+			fillDelayFailure(&missing, "proxy not found")
+			results = append(results, missing)
+			mu.Unlock()
+			continue
+		}
 
-		    d := Delay{Name: name}
-		    delay, err := p.URLTest(ctx, testURL, expectedStatus)
-		    if err != nil || delay == 0 {
-		     d.Value = -1
-		    } else {
-		     d.Value = int32(delay)
-		    }
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(name string, p constant.Proxy) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
 
-		    mu.Lock()
-		    results = append(results, d)
-		    mu.Unlock()
-		   }(proxyName, proxy)
-		  }
+			ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(params.Timeout))
+			defer cancel()
 
-		  // 不阻塞 IPC handler，后台等待所有测试完成再回调
-		  go func() {
-		   wg.Wait()
-		   data, _ := json.Marshal(results)
-		   fn(string(data))
-		  }()
-		 }
+			d := Delay{Name: name}
+			delay, err := p.URLTest(ctx, testURL, expectedStatus)
+			fillDelayResult(&d, delay, err)
 
-		 func handleHealthCheckAll() {
+			mu.Lock()
+			results = append(results, d)
+			mu.Unlock()
+		}(proxyName, proxy)
+	}
+
+	// 不阻塞 IPC handler，后台等待所有测试完成再回调
+	go func() {
+		wg.Wait()
+		data, _ := json.Marshal(results)
+		fn(string(data))
+	}()
+}
+
+func handleHealthCheckAll() {
 	healthCheckMu.Lock()
 	if healthCheckRunning {
 		healthCheckMu.Unlock()
@@ -664,6 +675,7 @@ func handleGetMemory(fn func(value string)) {
 }
 
 var reqeustList = []statistic.Tracker{}
+
 const maxRequestList = 1000
 
 func init() {

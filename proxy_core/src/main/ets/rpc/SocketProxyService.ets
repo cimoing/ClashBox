@@ -2,7 +2,7 @@ import { socket, vpnExtension } from '@kit.NetworkKit';
 import {  RpcResult } from './RpcRequest';
 import { JSON, util } from '@kit.ArkTS';
 import { common } from '@kit.AbilityKit';
-import { ClashRpcType, IClashManager, VpnRawOptions, HealthCheckBatchParams } from './IClashManager';
+import { ClashRpcType, IClashManager, VpnRawOptions, HealthCheckBatchParams, HealthCheckResult } from './IClashManager';
 import { ConnectionInfo, IpInfo, LogInfo, Provider, ProxyGroup, ProxyMode,
   Traffic } from '../models/Common';
 import  fs from  "@ohos.file.fs"
@@ -14,10 +14,6 @@ import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
 
-interface DelayInfo{
-  name: string
-  value: number
-}
 interface Snapshot{
   connections: ConnectionInfo[]
 }
@@ -284,13 +280,17 @@ export class SocketProxyService implements IClashManager {
     let result = await this.sendMessageRequest(ClashRpcType.changeProxy,[group, name])
     return result as string
   }
-  async healthCheck(proxyName: string, timeout: number = 5000, testUrl: string = ""): Promise<number> {
+  async healthCheck(proxyName: string, timeout: number = 5000, testUrl: string = ""): Promise<HealthCheckResult> {
     let result = await this.sendMessageRequest(ClashRpcType.healthCheck, [proxyName, timeout, testUrl])
     if (result === undefined || result === "") {
       throw new Error("延迟测试无返回")
     }
-    let info = JSON.parse(result as string) as DelayInfo
-    return info.value
+    let info = JSON.parse(result as string) as HealthCheckResult
+    return {
+      name: info.name ?? proxyName,
+      value: info.value,
+      error: info.error ?? ""
+    }
   }
 
   async healthCheckAll(): Promise<void> {
@@ -304,7 +304,7 @@ export class SocketProxyService implements IClashManager {
       "test-url": testUrl ?? ""
     }
     let result = await this.sendMessageRequest(ClashRpcType.healthCheckBatch, [JSON.stringify(params)])
-    const list = JSON.parse(result as string) as DelayInfo[]
+    const list = JSON.parse(result as string) as HealthCheckResult[]
     const map = new Map<string, number>()
     for (const item of list) {
       map.set(item.name, item.value)

@@ -62,6 +62,12 @@ export interface HealthCheckBatchParams{
   "test-url": string
 }
 
+export interface HealthCheckResult {
+  name: string
+  value: number
+  error?: string
+}
+
 
 export interface IClashManager {
 
@@ -71,7 +77,7 @@ export interface IClashManager {
   queryProviders(): Promise<Provider[]>;
   updateProvider(provider: Provider): Promise<string>;
 
-  healthCheck(group: string, timeout?: number, testUrl?: string): Promise<number>;
+  healthCheck(group: string, timeout?: number, testUrl?: string): Promise<HealthCheckResult>;
   loadConfig(path: UpdateConfigParams): Promise<string>;
   setLogObserver(observer: (log: LogInfo) => void): Promise<() => void>;
 }
