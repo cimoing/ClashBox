@@ -168,10 +168,10 @@ export class SocketProxyService implements IClashManager {
       const client = socket.constructLocalSocketInstance();
       return await new Promise<boolean>((resolve) => {
         client.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
-          try { client.close(); } catch (_) {}
+          closeLocalSocket(client)
           resolve(true);
         }).catch(() => {
-          try { client.close(); } catch (_) {}
+          closeLocalSocket(client)
           resolve(false);
         });
       });
@@ -377,15 +377,21 @@ export class SocketProxyService implements IClashManager {
       let fullMessage = '';
       let timeout = true
       let timeoutId: number | undefined
+      let closed = false
+      const finishClient = () => {
+        if (closed) {
+          return
+        }
+        closed = true
+        closeLocalSocket(client)
+      }
       let parseMessage = debounce((message)=>{
         timeout = false
         if (timeoutId !== undefined) clearTimeout(timeoutId)
         this.ParseMessage(message.replaceAll("}EOF","}"), resolve, reject)
         message = ''
         fullMessage = ''
-        client.off('message')
-        client.off('error')
-        client.close()
+        finishClient()
       }, 200)
       client.on('message', async (value: socket.LocalSocketMessageInfo) => {
         let chunk = this.textDecoder.decodeToString(new Uint8Array(value.message),  { stream: true })
@@ -404,16 +410,13 @@ export class SocketProxyService implements IClashManager {
       timeoutId = setTimeout(()=>{
         if (timeout) {
           timeout = false
-          client.off('message')
-          client.off('error')
-          client.close()
+          finishClient()
           reject("请求超时")
         }
       }, rpcTimeout)
       client.on("error", ()=>{
         if (timeoutId !== undefined) clearTimeout(timeoutId)
-        client.off('message')
-        client.off('error')
+        finishClient()
         reject("rpc client error")
       })
       // {"proxy-name":"♻️自动选择","timeout":3000}
@@ -423,6 +426,7 @@ export class SocketProxyService implements IClashManager {
         socketPath = this.context?.filesDir + '/ClashBox.sock'
       }
       if(! await fileIo.access(socketPath)){
+        finishClient()
         reject("VPN服务未启动")
         return;
       }
@@ -438,6 +442,7 @@ export class SocketProxyService implements IClashManager {
           this.active = false
         }
         this.notifyConnectionRefused(e)
+        finishClient()
         reject(e)
       });
     })
@@ -465,14 +470,14 @@ export class SocketProxyService implements IClashManager {
         }
       })
       tcp.on('error', (e: Error) => {
-        tcp.off('message')
-        tcp.off('error')
+        closeLocalSocket(tcp)
         reject("失败")
       });
       const socketPath = this.context?.filesDir + '/clash_go.sock'
       // 与 sendMessageRequest 保持一致：先检查 socket 文件是否存在，再带重试连接，
       // 解决启动时 socket 文件已存在但服务端尚未 listen 的竞态问题，避免日志订阅静默失败
       if (!await fileIo.access(socketPath)) {
+        closeLocalSocket(tcp)
         reject("VPN服务未启动")
         return;
       }
@@ -482,9 +487,7 @@ export class SocketProxyService implements IClashManager {
         this.ipcRecoverNotified = false
         tcp.send({ data: JSON.stringify({method, params}) });
         resolve(()=>{
-          tcp.off('message')
-          tcp.off('error')
-          tcp.close()
+          closeLocalSocket(tcp)
         })
       }).catch((e: Error)=>{
         console.warn("socketProxy error", e.message)
@@ -493,6 +496,7 @@ export class SocketProxyService implements IClashManager {
           this.active = false
         }
         this.notifyConnectionRefused(e)
+        closeLocalSocket(tcp)
         reject(e)
       });
     })
@@ -569,6 +573,31 @@ async function tryConnect(
   } finally {
     connectInFlight--
   }
+}
+
+/**
+ * 先取消监听，再等当前接收回调结束，最后关闭。
+ * 立刻 close 时，NETSTACK 接收线程仍可能 recv，从而打出 errno 9。
+ */
+function closeLocalSocket(client: socket.LocalSocket | undefined): void {
+  if (client === undefined) {
+    return
+  }
+  try {
+    client.off('message')
+  } catch (_) {}
+  try {
+    client.off('error')
+  } catch (_) {}
+  try {
+    client.off('connect')
+  } catch (_) {}
+  try {
+    client.off('close')
+  } catch (_) {}
+  setTimeout(() => {
+    client.close().catch(() => {})
+  }, 50)
 }
 
 function debounce(func:(json: string)=>void, delay =100) {
