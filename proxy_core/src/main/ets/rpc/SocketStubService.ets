@@ -77,9 +77,15 @@ export class SocketStubService {
   }
   async destroy(){
     this.clientPool.forEach((client) => {
-      client.off("message")
-      client.off("close")
-      client.close()
+      try {
+        client.off("message")
+      } catch (_) {}
+      try {
+        client.off("close")
+      } catch (_) {}
+      setTimeout(() => {
+        client.close().catch(() => {})
+      }, 50)
     })
     this.clientPool.clear()
     this.server.off('connect')

@@ -235,8 +235,7 @@ export class FlClashVpnService extends CommonVpnService {
   }
 
   startClash(tunFd: number) {
-    this.clashSocket?.off('message')
-    this.clashSocket?.close()
+    closeVpnLocalSocket(this.clashSocket)
     let tcp: socket.LocalSocket = socket.constructLocalSocketInstance();
     this.clashSocket = tcp
     tcp.on('message', (value: socket.LocalSocketMessageInfo) => {
@@ -291,8 +290,7 @@ export class FlClashVpnService extends CommonVpnService {
     if (this.isStopped) return
     this.isStopped = true
     this.networkMonitor.stop()
-    this.clashSocket?.off('message')
-    this.clashSocket?.close()
+    closeVpnLocalSocket(this.clashSocket)
     this.clashSocket = undefined
     stopTun()
     super.stopVpn()
@@ -425,4 +423,25 @@ export function ParseProxyGroup(mode: ProxyMode, result: string): ProxyGroup[] {
     } as ProxyGroup
   })
   return groupsRaw.filter(g => g != null) as ProxyGroup[];
+}
+
+function closeVpnLocalSocket(client: socket.LocalSocket | undefined): void {
+  if (client === undefined) {
+    return
+  }
+  try {
+    client.off('message')
+  } catch (_) {}
+  try {
+    client.off('error')
+  } catch (_) {}
+  try {
+    client.off('connect')
+  } catch (_) {}
+  try {
+    client.off('close')
+  } catch (_) {}
+  setTimeout(() => {
+    client.close().catch(() => {})
+  }, 50)
 }
