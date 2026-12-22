@@ -5,8 +5,7 @@ import { SocketProxyService, Profile, ProfileType, UpdateConfigParams, ClashConf
   LogLevel,
   Provider,
   ProxyMode,
-  ProxySort,
-  nativeCoreName} from "proxy_core";
+  ProxySort} from "proxy_core";
 import { socket, vpnExtension } from "@kit.NetworkKit";
 import { ConfigData } from "../common/entity/PageArgumentEntity";
 import { convertTimeGapToMilliseconds } from "../common/entity/Constants";
@@ -198,7 +197,7 @@ export class ClashViewModel {
 
   async updateProfileConfig(id: string | null): Promise<void> {
     const ua = AppStorage.get<ClashConfig>("clashConfig")?.["global-ua"]
-    console.info(`[ClashLoad] updateProfileConfig 开始 id=${id} core=${nativeCoreName()}`)
+    console.info(`[ClashLoad] updateProfileConfig 开始 id=${id} clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore}`)
     if (id) {
       const profile = await this.getProfile(id)
       console.info(`[ClashLoad] updateProfileConfig profileName=${profile?.name} type=${profile?.type} updating=${profile?.isUpdating} urlLen=${profile?.url?.length ?? 0}`)
@@ -556,7 +555,7 @@ export class ClashViewModel {
   }
 
   async loadProfileAndConfig(id: string, config: ClashConfig | null = null, params: ConfigExtendedParams | null= null){
-    console.info(`[ClashLoad] loadProfileAndConfig core=${nativeCoreName()} profileId=${id}`)
+    console.info(`[ClashLoad] loadProfileAndConfig clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} profileId=${id}`)
     let result = await this.socketProxy.loadConfig({
       "profile-id": id,
       config: config ?? new ClashConfig(),
@@ -771,7 +770,7 @@ export class ClashViewModel {
   // 校验是否配置成功
   async vpnConfigIsLoad(){
     const flag = await this.socketProxy.vpnConfigIsLoad()
-    console.info(`[ClashLoad] vpnConfigIsLoad core=${nativeCoreName()} loaded=${flag}`)
+    console.info(`[ClashLoad] vpnConfigIsLoad clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} loaded=${flag}`)
     return flag
   }
 
@@ -807,7 +806,7 @@ export class ClashViewModel {
     } catch (e) {
       console.error(`[ClashLoad] 检查配置文件失败 path=${profilePath} err=${describeCaught(e as Error)}`)
     }
-    console.info(`[ClashLoad] 开始 caller=${name} patch=${patch} core=${nativeCoreName()} clashCore=${appConfig?.clashCore} profileId=${profileId} profileName=${profile?.name} profileType=${profile?.type} path=${profilePath} exists=${profileExists} size=${profileSize}`)
+    console.info(`[ClashLoad] 开始 caller=${name} patch=${patch} clashCore=${appConfig?.clashCore} profileId=${profileId} profileName=${profile?.name} profileType=${profile?.type} path=${profilePath} exists=${profileExists} size=${profileSize}`)
     await this.logGeoFiles(home)
     try {
       await this.loadProfileAndConfig(profileId, clashConfig, {
@@ -820,7 +819,7 @@ export class ClashViewModel {
       const loaded = await this.vpnConfigIsLoad()
       if (!loaded) {
         console.error(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载后内核仍未就绪`)
-        console.error(`[ClashLoad] 内核仍未就绪 caller=${name} core=${nativeCoreName()} profileId=${profileId} path=${profilePath} exists=${profileExists} size=${profileSize}`)
+        console.error(`[ClashLoad] 内核仍未就绪 caller=${name} clashCore=${appConfig?.clashCore} profileId=${profileId} path=${profilePath} exists=${profileExists} size=${profileSize}`)
         return false
       }
       console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)

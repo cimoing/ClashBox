@@ -122,6 +122,9 @@ export class Profile {
             console.info(`[ClashLoad] UpdateConfig 第${attempt}次原生下载开始 ua=${requestUa}`)
             result = await socketProxy.downloadConfig(this.url, requestUa, tempYamlPath)
             console.info(`[ClashLoad] UpdateConfig 原生下载返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
+            if (!result) {
+              throw new Error("原生下载返回空结果")
+            }
           } catch (e) {
             nativeFailed = true
             // 原生 Go 下载器严格校验 TLS 证书（部分订阅源用自签名/私有 CA 证书会失败），

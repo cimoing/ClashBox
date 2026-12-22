@@ -159,30 +159,32 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
             engine::force_gc();
             String::new()
         }
-        17 => String::new(),
-        18 => String::new(),
-        20 => "[]".to_string(),
-        21 => String::new(),
-        24 => String::new(),
-        25 => engine::vpn_options_json(),
-        26 => match engine::set_option_state(&param_str(req, 0)) {
+        // Method numbers must match ClashRpcType in IClashManager.ts and
+        // the Go iota list in ipc.go. A one-slot shift here makes
+        // downloadConfig return empty and VpnConfigInited report runtime.
+        17 => String::new(), // getCountryCode
+        18 => String::new(), // updateGeoData
+        20 => "[]".to_string(), // getRequestList
+        21 => String::new(), // clearRequestList
+        24 => engine::vpn_options_json(),
+        25 => match engine::set_option_state(&param_str(req, 0)) {
             Ok(()) => String::new(),
             Err(err) => return (String::new(), err),
         },
-        27 => engine::runtime_ms(),
-        28 => engine::config_inited().to_string(),
-        29 => String::new(),
-        30 => match download(&param_str(req, 0), &param_str(req, 1), &param_str(req, 2)) {
+        26 => engine::runtime_ms(),
+        27 => engine::config_inited().to_string(),
+        28 => String::new(), // SetNetInterfaces
+        29 => match download(&param_str(req, 0), &param_str(req, 1), &param_str(req, 2)) {
             Ok(meta) => meta,
             Err(err) => return (String::new(), err),
         },
-        31 => {
+        30 => {
             engine::update_system_dns(&param_str(req, 0));
             String::new()
         }
-        32 => String::new(),
-        33 => engine::delay_test_batch(&param_str(req, 0)),
-        34 => "meow-rs v0.33.1".to_string(),
+        31 => String::new(), // healthCheckAll
+        32 => engine::delay_test_batch(&param_str(req, 0)),
+        33 => "meow-rs v0.33.1".to_string(),
         _ => return (String::new(), "未知请求".to_string()),
     };
     // Load returns the error text in Result on the Go side. Empty means ok.
