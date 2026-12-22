@@ -21,7 +21,8 @@ import {
   clearRequestList,
   startListener,
   stopListener,
-  updateDns
+  updateDns,
+  nativeCoreName
 } from './NativeCore';
 import { Address, AddressWithPrefix, CommonVpnService, cidrToRoute, VpnConfig } from './CommonVpnService';
 import { JSON, util } from '@kit.ArkTS';
@@ -359,7 +360,9 @@ export class FlClashVpnService extends CommonVpnService {
     })
   }
   override async init() {
-    initClash(await getHome(this.context), "1.0.0")
+    const home = await getHome(this.context)
+    console.info(`[ClashLoad] initClash core=${nativeCoreName()} home=${home}`)
+    initClash(home, "1.0.0")
   }
 }
 

@@ -104,6 +104,7 @@ export class Profile {
 
   async update(socketProxy: SocketProxyService, customRules: string[] = [], deleteRules: string[] = []): Promise<boolean> {
     console.debug(`[Profile] UpdateConfig this.url: ${this.url}`);
+    console.info(`[ClashLoad] UpdateConfig 开始 id=${this.id} name=${this.name} urlLen=${this.url.length} temp=${this.context?.tempDir}/temp.yaml`)
     const requestUa = this.globalUa ?? "clash-verge/v2.5.1";
     const tempYamlPath = this.context?.tempDir + "/temp.yaml";
 
@@ -118,18 +119,24 @@ export class Profile {
         let result: string;
         if (!nativeFailed) {
           try {
+            console.info(`[ClashLoad] UpdateConfig 第${attempt}次原生下载开始 ua=${requestUa}`)
             result = await socketProxy.downloadConfig(this.url, requestUa, tempYamlPath)
+            console.info(`[ClashLoad] UpdateConfig 原生下载返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
           } catch (e) {
             nativeFailed = true
             // 原生 Go 下载器严格校验 TLS 证书（部分订阅源用自签名/私有 CA 证书会失败），
             // 降级为系统 @ohos.net.http 模块兜底下载（走系统证书链），失败则抛出原错误
-            const nativeErr = e instanceof Error ? e.message : String(e)
+            const nativeErr = e instanceof Error ? `${e.name}:${e.message}` : String(e)
             console.warn(`[Profile] UpdateConfig 原生下载失败，尝试系统 HTTP 兜底: ${nativeErr}`)
+            console.error(`[ClashLoad] UpdateConfig 原生下载失败 attempt=${attempt} err=${nativeErr} text=${String(e)}`)
             result = await this.downloadConfigFallback(this.url, requestUa, tempYamlPath)
+            console.info(`[ClashLoad] UpdateConfig HTTP 兜底返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
           }
         } else {
           // 原生已确认失败（如 TLS 证书问题），重试直接走系统 http 兜底
+          console.info(`[ClashLoad] UpdateConfig 第${attempt}次直接走 HTTP 兜底`)
           result = await this.downloadConfigFallback(this.url, requestUa, tempYamlPath)
+          console.info(`[ClashLoad] UpdateConfig HTTP 兜底返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
         }
         let disposition :string | undefined;
         let userinfo: string | undefined;
@@ -138,6 +145,7 @@ export class Profile {
           disposition = configInfo['content-disposition'];
           userinfo = configInfo['subscription-userinfo'];
         } catch (e) {
+          console.error(`[ClashLoad] UpdateConfig 下载结果不是 JSON length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)} parseErr=${String(e)}`)
           throw Error(result)
         }
         const parsedName = getFileNameFromDisposition(disposition);
@@ -154,6 +162,7 @@ export class Profile {
         console.debug(`[Profile] UpdateConfig this.name: ${this.name} userinfo: ${userinfo}`);
 
         let configContent = await fs.readText(tempYamlPath)
+        console.info(`[ClashLoad] UpdateConfig 临时文件 length=${configContent ? configContent.length : 0} path=${tempYamlPath}`)
         if (configContent) {
           const trimmedStr = configContent.trim();
           console.debug(`[Profile] UpdateConfig this.name: ${this.name} contentLen: ${trimmedStr.length}`);
@@ -176,7 +185,13 @@ export class Profile {
 
           let finalStr = convertedYaml ? convertedYaml : configContent;
 
-          await this.save(finalStr, async (config)=> await socketProxy.vailConfig(config), customRules, deleteRules);
+          console.info(`[ClashLoad] UpdateConfig 开始校验并保存 name=${this.name} bytes=${finalStr.length}`)
+          await this.save(finalStr, async (config)=> {
+            const message = await socketProxy.vailConfig(config)
+            console.info(`[ClashLoad] UpdateConfig 内核校验返回 length=${message ? message.length : 0} message=${message}`)
+            return message
+          }, customRules, deleteRules);
+          console.info(`[ClashLoad] UpdateConfig 保存成功 name=${this.name}`)
         // 清理备份配置
           this.cleanScriptBackup()
 
@@ -187,6 +202,9 @@ export class Profile {
         throw new Error("无响应数据");
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
+        const errName = error instanceof Error ? error.name : "unknown"
+        const errMessage = error instanceof Error ? error.message : String(error)
+        console.error(`[ClashLoad] UpdateConfig 第${attempt}次失败 name=${errName} message=${errMessage.length === 0 ? "<empty>" : errMessage} text=${String(error)} nativeFailed=${nativeFailed}`)
 
         try {
           if (await fs.access(tempYamlPath, fs.AccessModeType.EXIST)) {
@@ -202,6 +220,7 @@ export class Profile {
     }
 
     if (lastError) {
+      console.error(`[ClashLoad] UpdateConfig 最终失败 message=${lastError.message.length === 0 ? "<empty>" : lastError.message}`)
       throw lastError;
     }
     throw new Error("下载配置失败");

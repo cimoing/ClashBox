@@ -6,6 +6,7 @@
 
 mod config;
 mod engine;
+mod hilog;
 mod ipc;
 mod protect;
 mod tun;
