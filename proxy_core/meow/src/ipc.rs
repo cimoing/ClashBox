@@ -77,14 +77,21 @@ fn start_clash(mut stream: UnixStream, req: RpcRequest) {
         .first()
         .and_then(Value::as_i64)
         .unwrap_or(-1) as i32;
-    let writer = Arc::new(parking_lot::Mutex::new(stream.try_clone().ok()));
+    let cloned = stream.try_clone();
+    if cloned.is_err() {
+        crate::hilog::error("startClash protect socket clone failed");
+    }
+    let writer = Arc::new(parking_lot::Mutex::new(cloned.ok()));
     let writer_for_protect = Arc::clone(&writer);
     protect::set_emitter(Some(Arc::new(move |id, value| {
         let payload = json!({"id": id, "value": value}).to_string();
         let frame = json!({"result": payload, "error": ""}).to_string() + "EOF";
         if let Some(conn) = writer_for_protect.lock().as_mut() {
-            let _ = conn.write_all(frame.as_bytes());
-            let _ = conn.flush();
+            if let Err(err) = conn.write_all(frame.as_bytes()).and_then(|_| conn.flush()) {
+                crate::hilog::error(&format!("protect emit failed id={id} fd={value}: {err}"));
+            }
+        } else {
+            crate::hilog::error(&format!("protect emit skipped, socket closed id={id} fd={value}"));
         }
     })));
     protect::set_tun_active(true);
@@ -92,7 +99,8 @@ fn start_clash(mut stream: UnixStream, req: RpcRequest) {
         Ok(()) => {
             engine::mark_started();
             crate::hilog::info(&format!("startClash ok fd={fd}"));
-            let _ = write_result(&mut stream, req.key, req.method, "", "");
+            // Go 的 StartClash 不回空成功包。这条 socket 随后只推 protect 帧，
+            // 空 result 会被 VPN 侧当成 protect 消息解析失败。
         }
         Err(err) => {
             protect::set_tun_active(false);

@@ -221,7 +221,9 @@ export class FlClashVpnService extends CommonVpnService {
   private async onNetworkChanged(): Promise<void> {
     console.info('ClashVPN network changed, refreshing DNS and connections via NAPI')
     try {
+      const closeStartedAt = Date.now()
       closeConnections()
+      console.info(`ClashVPN closeConnections cost ${Date.now() - closeStartedAt} ms`)
     } catch (e) {
       console.warn(`ClashVPN closeConnections on net change failed: ${(e as Error).message}`)
     }
@@ -268,8 +270,21 @@ export class FlClashVpnService extends CommonVpnService {
     if (element == "") return
     try {
       let json = JSON.parse(element) as RpcResult
+      // startClash 成功回包的 result 是空串。它和 protect 帧走同一条 socket，
+      // 不能再按 fd JSON 解析，否则会报 Empty Text，并掩盖真正的 protect 失败。
+      if (json.result == undefined || json.result == null || json.result == "") {
+        if (json.error != undefined && json.error != "") {
+          console.error("ClashVPN startClash failed", json.error)
+        }
+        return
+      }
       let fd = JSON.parse(json.result as string) as Fd
+      if (fd == undefined || fd.id == undefined || fd.value == undefined) {
+        console.warn("ClashVPN ignore non-protect frame", element)
+        return
+      }
       const startedAt = Date.now()
+      console.info("ClashVPN protect request id=" + fd.id + " fd=" + fd.value)
       this.protectWithRetry(fd.value, 4, startedAt).then(() => {
         // 超过 Go 5s 等待后再 setFdMap 可能打到已复用的 fd
         if (Date.now() - startedAt >= PROTECT_GO_WAIT_MS) {
@@ -277,6 +292,7 @@ export class FlClashVpnService extends CommonVpnService {
           return
         }
         setFdMap(fd.id)
+        console.info("ClashVPN protect ok id=" + fd.id + " fd=" + fd.value)
       }).catch((protectErr: Error) => {
         // 失败不关闭 Go 仍持有的 fd，也不 setFdMap 伪装 protect 成功。
         // Go 侧等待超时后仍可能继续拨号；根治需内核在超时后放弃该次连接。

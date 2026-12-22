@@ -162,6 +162,15 @@ pub fn set_option_state(raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn vpn_mtu() -> u16 {
+    let mtu = STATE.lock().vpn.mtu;
+    if mtu < 1280 {
+        1400
+    } else {
+        mtu as u16
+    }
+}
+
 pub fn vpn_options_json() -> String {
     let state = STATE.lock();
     let ipv4 = if state.vpn.tun_ip.is_empty() {

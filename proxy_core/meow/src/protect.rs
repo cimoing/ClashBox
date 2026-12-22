@@ -51,6 +51,7 @@ impl meow_common::SocketProtector for HarmonyProtector {
                 .get_or_insert_with(HashMap::new)
                 .insert(id, Arc::clone(&slot));
         }
+        crate::hilog::info(&format!("protect request id={id} fd={fd}"));
         emit(id, fd);
         let deadline = Instant::now() + WAIT;
         let mut done = slot.done.lock();
@@ -67,6 +68,7 @@ impl meow_common::SocketProtector for HarmonyProtector {
         if *done {
             Ok(())
         } else {
+            crate::hilog::error(&format!("protect fd {fd} id={id} timed out"));
             Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 format!("protect fd {fd} timed out"),
