@@ -110,16 +110,40 @@ export class SocketProxyService implements IClashManager {
   }
   async loadConfig(config: UpdateConfigParams): Promise<string> {
     config['profile-id'] = config['profile-id'] + "/config"
-    let result = await this.sendMessageRequest(ClashRpcType.load, [JSON.stringify(config)])
-    return result as string
+    console.info(`[ClashLoad] RPC load profileId=${config['profile-id']}`)
+    try {
+      let result = await this.sendMessageRequest(ClashRpcType.load, [JSON.stringify(config)])
+      const text = (result ?? "") as string
+      console.info(`[ClashLoad] RPC load 返回 length=${text.length} result=${text}`)
+      return text
+    } catch (e) {
+      console.error(`[ClashLoad] RPC load 异常 err=${String(e)}`)
+      throw e as Error
+    }
   }
   async vailConfig(filepath: string){
-    let result = await this.sendMessageRequest(ClashRpcType.validConfig, [filepath])
-    return result as string;
+    console.info(`[ClashLoad] RPC validConfig path=${filepath}`)
+    try {
+      let result = await this.sendMessageRequest(ClashRpcType.validConfig, [filepath])
+      const text = (result ?? "") as string
+      console.info(`[ClashLoad] RPC validConfig 返回 length=${text.length} result=${text}`)
+      return text
+    } catch (e) {
+      console.error(`[ClashLoad] RPC validConfig 异常 err=${String(e)}`)
+      throw e as Error
+    }
   }
   async downloadConfig(url: string, agent: string, filePath: string){
-    let result = await this.sendMessageRequest(ClashRpcType.downloadConfig, [url, agent, filePath])
-    return result as string;
+    console.info(`[ClashLoad] RPC downloadConfig urlLen=${url.length} agent=${agent} path=${filePath}`)
+    try {
+      let result = await this.sendMessageRequest(ClashRpcType.downloadConfig, [url, agent, filePath])
+      const text = (result ?? "") as string
+      console.info(`[ClashLoad] RPC downloadConfig 返回 length=${text.length} result=${text.substring(0, 200)}`)
+      return text
+    } catch (e) {
+      console.error(`[ClashLoad] RPC downloadConfig 异常 err=${String(e)}`)
+      throw e as Error
+    }
   }
   async setNetIpMacInfo(){
     try {
@@ -325,8 +349,10 @@ export class SocketProxyService implements IClashManager {
   async vpnConfigIsLoad(): Promise<boolean> {
     try {
       let result = await this.sendMessageRequest(ClashRpcType.VpnConfigInited)
+      console.info(`[ClashLoad] RPC VpnConfigInited raw=${result}`)
       return result  == "true"
     }catch (e) {
+      console.error(`[ClashLoad] RPC VpnConfigInited 异常 err=${String(e)}`)
       return false;
     }
   }

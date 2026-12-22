@@ -197,18 +197,22 @@ export class ClashViewModel {
 
   async updateProfileConfig(id: string | null): Promise<void> {
     const ua = AppStorage.get<ClashConfig>("clashConfig")?.["global-ua"]
+    console.info(`[ClashLoad] updateProfileConfig 开始 id=${id} clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore}`)
     if (id) {
       const profile = await this.getProfile(id)
+      console.info(`[ClashLoad] updateProfileConfig profileName=${profile?.name} type=${profile?.type} updating=${profile?.isUpdating} urlLen=${profile?.url?.length ?? 0}`)
       if (profile && profile.type == ProfileType.Url && !profile.isUpdating) {
         try {
           profile.loadContext(this.context, ua)
           await profile.update(this.socketProxy)
+          console.info(`[ClashLoad] updateProfileConfig 成功 id=${id} name=${profile.name}`)
           await this.profileRepo.addOrUpdate(profile)
           if (this.context) {
             ClashViewModel.promptAction.showToast({ message: `${Xb_GetResourceString($r('app.string.Configuration'), this.context)} ${profile.name} ${Xb_GetResourceString($r('app.string.update_success'), this.context)}`})
           }
         } catch (e) {
           let message = ""
+          console.error(`[ClashLoad] updateProfileConfig 失败 id=${id} name=${profile.name} err=${describeCaught(e as Error)}`)
           if (this.context) {
             message = `${Xb_GetResourceString($r('app.string.Configuration'), this.context)} ${profile.name} ${Xb_GetResourceString($r('app.string.update_failed'), this.context)}: ${e.message} ${Xb_GetResourceString($r('app.string.check_configured_URL'), this.context)}`
             Xb_ToastUtil.showToast({message: message})
@@ -551,13 +555,17 @@ export class ClashViewModel {
   }
 
   async loadProfileAndConfig(id: string, config: ClashConfig | null = null, params: ConfigExtendedParams | null= null){
+    console.info(`[ClashLoad] loadProfileAndConfig clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} profileId=${id}`)
     let result = await this.socketProxy.loadConfig({
       "profile-id": id,
       config: config ?? new ClashConfig(),
       params: params ?? {} as ConfigExtendedParams
     } as UpdateConfigParams)
     if (result != ""){
+      console.error(`[ClashLoad] 内核加载返回错误: ${result}`)
       ClashViewModel.promptAction.showToast({message: result, duration: 3000 })
+    } else {
+      console.info(`[ClashLoad] 内核加载返回成功 profileId=${id}`)
     }
     EventHub.sendEvent(EventKey.FetchProxyGroup, null)
   }
@@ -762,6 +770,7 @@ export class ClashViewModel {
   // 校验是否配置成功
   async vpnConfigIsLoad(){
     const flag = await this.socketProxy.vpnConfigIsLoad()
+    console.info(`[ClashLoad] vpnConfigIsLoad clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} loaded=${flag}`)
     return flag
   }
 
@@ -783,9 +792,24 @@ export class ClashViewModel {
     console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置开始加载`)
     let appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
     let clashConfig = AppStorage.get<ClashConfig>("clashConfig") || cardManager.getClashConfig()
-    const profile = await this.profileRepo.query(appConfig?.currentProfileId)
+    const profileId = appConfig?.currentProfileId ?? ""
+    const profile = await this.profileRepo.query(profileId)
+    const home = await getHome(this.context)
+    const profilePath = `${home}/profiles/${profileId}/config.yaml`
+    let profileExists = false
+    let profileSize = -1
     try {
-      await this.loadProfileAndConfig(appConfig?.currentProfileId ?? "", clashConfig, {
+      profileExists = await fs.access(profilePath)
+      if (profileExists) {
+        profileSize = (await fs.stat(profilePath)).size
+      }
+    } catch (e) {
+      console.error(`[ClashLoad] 检查配置文件失败 path=${profilePath} err=${describeCaught(e as Error)}`)
+    }
+    console.info(`[ClashLoad] 开始 caller=${name} patch=${patch} clashCore=${appConfig?.clashCore} profileId=${profileId} profileName=${profile?.name} profileType=${profile?.type} path=${profilePath} exists=${profileExists} size=${profileSize}`)
+    await this.logGeoFiles(home)
+    try {
+      await this.loadProfileAndConfig(profileId, clashConfig, {
         "is-patch": patch,
         "is-compatible": true,
         "override-dns": clashConfig?.overrideDns,
@@ -795,31 +819,69 @@ export class ClashViewModel {
       const loaded = await this.vpnConfigIsLoad()
       if (!loaded) {
         console.error(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载后内核仍未就绪`)
+        console.error(`[ClashLoad] 内核仍未就绪 caller=${name} clashCore=${appConfig?.clashCore} profileId=${profileId} path=${profilePath} exists=${profileExists} size=${profileSize}`)
         return false
       }
       console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)
       return true
     } catch (e) {
       console.error('ClashViewModel.loadConfig 配置加载失败：', e)
+      console.error(`[ClashLoad] loadConfig 异常 caller=${name} err=${describeCaught(e as Error)}`)
       return false
     }
   }
 
   async initGeoIp(){
-    let geoIp = await readFile(this.context?.resourceDir + "/geoip.metadb")
     let home = await getHome(this.context)
+    console.info(`[ClashLoad] initGeoIp home=${home} resourceDir=${this.context?.resourceDir}`)
+    let geoIp = await readFile(this.context?.resourceDir + "/geoip.metadb")
+    console.info(`[ClashLoad] 读取资源 geoip.metadb bytes=${geoIp?.byteLength ?? -1}`)
     writeFile(home+ "/geoip.metadb", geoIp)
     let geoip = await readFile(this.context?.resourceDir + "/GeoIP.dat")
+    console.info(`[ClashLoad] 读取资源 GeoIP.dat bytes=${geoip?.byteLength ?? -1}`)
     writeFile(home + "/GeoIP.dat", geoip)
     let geoSite = await readFile(this.context?.resourceDir + "/GeoSite.dat")
+    console.info(`[ClashLoad] 读取资源 GeoSite.dat bytes=${geoSite?.byteLength ?? -1}`)
     writeFile(home + "/GeoSite.dat", geoSite)
     writeFile(home + "/geosite.dat", geoSite)
     let Country = await readFile(this.context?.resourceDir + "/ASN.mmdb")
+    console.info(`[ClashLoad] 读取资源 ASN.mmdb bytes=${Country?.byteLength ?? -1}`)
     writeFile(home + "/ASN.mmdb", Country)
     let countryMmdb = await readFile(this.context?.resourceDir + "/Country.mmdb")
+    console.info(`[ClashLoad] 读取资源 Country.mmdb bytes=${countryMmdb?.byteLength ?? -1}`)
     writeFile(home + "/Country.mmdb", countryMmdb)
-
+    await this.logGeoFiles(home)
   }
+
+  private async logGeoFiles(home: string): Promise<void> {
+    const names: string[] = ["Country.mmdb", "geoip.metadb", "geosite.dat", "GeoSite.dat", "ASN.mmdb", "GeoLite2-ASN.mmdb"]
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i]
+      const path = `${home}/${name}`
+      try {
+        if (await fs.access(path)) {
+          const size = (await fs.stat(path)).size
+          console.info(`[ClashLoad] geo ${name} exists size=${size} path=${path}`)
+        } else {
+          console.error(`[ClashLoad] geo ${name} missing path=${path}`)
+        }
+      } catch (e) {
+        console.error(`[ClashLoad] geo ${name} 检查失败 path=${path} err=${describeCaught(e as Error)}`)
+      }
+    }
+  }
+}
+
+function describeCaught(error: Error | string | null | undefined): string {
+  if (error === null || error === undefined) {
+    return "null"
+  }
+  if (typeof error === "string") {
+    return error.length === 0 ? "<empty string>" : error
+  }
+  const message = error.message ?? ""
+  const name = error.name ?? ""
+  return `name=${name} message=${message.length === 0 ? "<empty>" : message} text=${String(error)}`
 }
 export async  function readFile(filePath: string): Promise<Uint8Array | null> {
   if(!await fs.access(filePath))
@@ -835,16 +897,22 @@ export async  function readFile(filePath: string): Promise<Uint8Array | null> {
 export function writeFile(filePath: string, data: Uint8Array | null) {
   try {
     // 防止资源被覆盖
-    if (fs.accessSync(filePath, fs.AccessModeType.EXIST))
+    if (fs.accessSync(filePath, fs.AccessModeType.EXIST)) {
+      console.info(`[ClashLoad] 跳过写入，文件已存在 path=${filePath}`)
       return;
+    }
     if(data != null && data.byteLength > 0){
       const file = fs.openSync(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE| fs.OpenMode.TRUNC)
       fs.writeSync(file.fd, data.buffer);
       fs.fsyncSync(file.fd)
       fs.closeSync(file);
+      console.info(`[ClashLoad] 写入成功 path=${filePath} bytes=${data.byteLength}`)
+    } else {
+      console.error(`[ClashLoad] 写入跳过，资源为空 path=${filePath} bytes=${data?.byteLength ?? -1}`)
     }
   }catch (e) {
     hilog.error(0x0000, 'EntryAbility', '%{public}s', 'write ' + filePath + ' failure: ' + e.message + e.stack);
+    console.error(`[ClashLoad] 写入失败 path=${filePath} err=${e.message}`)
   }
 
 }

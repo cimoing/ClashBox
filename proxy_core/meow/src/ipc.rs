@@ -159,30 +159,32 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
             engine::force_gc();
             String::new()
         }
-        17 => String::new(),
-        18 => String::new(),
-        20 => "[]".to_string(),
-        21 => String::new(),
-        24 => String::new(),
-        25 => engine::vpn_options_json(),
-        26 => match engine::set_option_state(&param_str(req, 0)) {
+        // Method numbers must match ClashRpcType in IClashManager.ts and
+        // the Go iota list in ipc.go. A one-slot shift here makes
+        // downloadConfig return empty and VpnConfigInited report runtime.
+        17 => String::new(), // getCountryCode
+        18 => String::new(), // updateGeoData
+        20 => "[]".to_string(), // getRequestList
+        21 => String::new(), // clearRequestList
+        24 => engine::vpn_options_json(),
+        25 => match engine::set_option_state(&param_str(req, 0)) {
             Ok(()) => String::new(),
             Err(err) => return (String::new(), err),
         },
-        27 => engine::runtime_ms(),
-        28 => engine::config_inited().to_string(),
-        29 => String::new(),
-        30 => match download(&param_str(req, 0), &param_str(req, 1), &param_str(req, 2)) {
+        26 => engine::runtime_ms(),
+        27 => engine::config_inited().to_string(),
+        28 => String::new(), // SetNetInterfaces
+        29 => match download(&param_str(req, 0), &param_str(req, 1), &param_str(req, 2)) {
             Ok(meta) => meta,
             Err(err) => return (String::new(), err),
         },
-        31 => {
+        30 => {
             engine::update_system_dns(&param_str(req, 0));
             String::new()
         }
-        32 => String::new(),
-        33 => engine::delay_test_batch(&param_str(req, 0)),
-        34 => "meow-rs v0.33.1".to_string(),
+        31 => String::new(), // healthCheckAll
+        32 => engine::delay_test_batch(&param_str(req, 0)),
+        33 => "meow-rs v0.33.1".to_string(),
         _ => return (String::new(), "未知请求".to_string()),
     };
     // Load returns the error text in Result on the Go side. Empty means ok.
@@ -194,14 +196,29 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
 }
 
 fn download(url: &str, agent: &str, path: &str) -> Result<String, String> {
+    crate::hilog::info(&format!(
+        "download start url_len={} agent_len={} path={path}",
+        url.len(),
+        agent.len()
+    ));
     if path.is_empty() {
+        crate::hilog::error("download failed: filePath is empty");
         return Err("filePath is empty".to_string());
+    }
+    if url.is_empty() {
+        crate::hilog::error("download failed: url is empty");
+        return Err("url is empty".to_string());
     }
     let mut req = ureq::get(url).timeout(std::time::Duration::from_secs(20));
     if !agent.is_empty() {
         req = req.set("User-Agent", agent);
     }
-    let resp = req.call().map_err(|e| e.to_string())?;
+    let resp = req.call().map_err(|e| {
+        let message = e.to_string();
+        crate::hilog::error(&format!("download request failed: {message}"));
+        message
+    })?;
+    let status = resp.status();
     let disposition = resp.header("content-disposition").unwrap_or("").to_string();
     let userinfo = resp
         .header("subscription-userinfo")
@@ -210,11 +227,25 @@ fn download(url: &str, agent: &str, path: &str) -> Result<String, String> {
     let mut body = Vec::new();
     resp.into_reader()
         .read_to_end(&mut body)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            let message = e.to_string();
+            crate::hilog::error(&format!("download read body failed: {message}"));
+            message
+        })?;
     if let Some(parent) = std::path::Path::new(path).parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(path, body).map_err(|e| e.to_string())?;
+    std::fs::write(path, &body).map_err(|e| {
+        let message = e.to_string();
+        crate::hilog::error(&format!("download write failed: {message}"));
+        message
+    })?;
+    crate::hilog::info(&format!(
+        "download ok status={status} bytes={} disposition_len={} userinfo_len={}",
+        body.len(),
+        disposition.len(),
+        userinfo.len()
+    ));
     Ok(json!({
         "content-disposition": disposition,
         "subscription-userinfo": userinfo
