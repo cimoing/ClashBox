@@ -14,9 +14,12 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::os::unix::io::RawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+#[path = "../meow-rs/crates/meow-listener/src/sniffer_quic.rs"]
+mod sniffer_quic;
 use tokio::io::unix::AsyncFd;
 use tokio::io::{AsyncReadExt, Interest};
 use tokio::sync::{mpsc, Notify};
@@ -26,41 +29,82 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 static STOP_NOTIFY: Notify = Notify::const_new();
 static TASK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+static OWNED_FD: Mutex<Option<RawFd>> = Mutex::new(None);
+static LIFECYCLE: Mutex<()> = Mutex::new(());
 
 type NatKey = (SocketAddr, SocketAddr);
+type FlowKey = (SocketAddr, SocketAddr);
+
+const FLOW_QUEUE: usize = 64;
+const MAX_FLOWS: usize = 1024;
+const QUIC_SNIFF_PACKETS: usize = 4;
+const QUIC_SNIFF_TIMEOUT: Duration = Duration::from_millis(300);
+const UDP_FLOW_IDLE: Duration = Duration::from_secs(60);
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 pub fn start(fd: i32) -> Result<(), String> {
     if fd < 0 {
         return Err("invalid tun fd".into());
     }
-    if ACTIVE
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        stop();
-        ACTIVE.store(true, Ordering::SeqCst);
+    let _lifecycle = LIFECYCLE.lock();
+    if ACTIVE.load(Ordering::SeqCst) || TASK.lock().is_some() {
+        stop_locked();
     }
+    // HarmonyOS destroy() closes the fd returned by VpnConnection.create.
+    // Read a duplicate so this loop can close its own descriptor after the
+    // reader has left the poll set.
+    let owned = unsafe { libc::dup(fd) };
+    if owned < 0 {
+        return Err(format!("dup tun fd failed: {}", io::Error::last_os_error()));
+    }
+    if let Err(err) = set_nonblocking(owned) {
+        unsafe { libc::close(owned) };
+        return Err(err.to_string());
+    }
+    let generation = GENERATION.load(Ordering::SeqCst);
     STOP.store(false, Ordering::SeqCst);
-    set_nonblocking(fd).map_err(|e| e.to_string())?;
-    crate::hilog::info(&format!("tun start fd={fd}"));
+    ACTIVE.store(true, Ordering::SeqCst);
+    *OWNED_FD.lock() = Some(owned);
+    crate::hilog::info(&format!("tun start fd={fd} owned={owned} gen={generation}"));
     let handle = crate::runtime().spawn(async move {
-        if let Err(err) = run(fd).await {
+        if let Err(err) = run(owned).await {
             crate::hilog::error(&format!("tun loop ended: {err}"));
         }
-        ACTIVE.store(false, Ordering::SeqCst);
-        protect::set_tun_active(false);
+        if GENERATION.load(Ordering::SeqCst) == generation {
+            ACTIVE.store(false, Ordering::SeqCst);
+            protect::set_tun_active(false);
+        }
     });
     *TASK.lock() = Some(handle);
     Ok(())
 }
 
 pub fn stop() {
+    let _lifecycle = LIFECYCLE.lock();
+    stop_locked();
+}
+
+fn stop_locked() {
     STOP.store(true, Ordering::SeqCst);
     STOP_NOTIFY.notify_waiters();
+    // Invalidate the running task before it can clear a later session.
+    GENERATION.fetch_add(1, Ordering::SeqCst);
     protect::set_tun_active(false);
-    if let Some(handle) = TASK.lock().take() {
-        handle.abort();
+    if let Some(mut handle) = TASK.lock().take() {
+        let finished = crate::runtime().block_on(async {
+            tokio::time::timeout(STOP_WAIT, &mut handle).await
+        });
+        if finished.is_err() {
+            crate::hilog::warn("tun stop timed out, aborting loop");
+            handle.abort();
+            let _ = crate::runtime().block_on(handle);
+        }
     }
+    if let Some(owned) = OWNED_FD.lock().take() {
+        unsafe { libc::close(owned) };
+    }
+    ACTIVE.store(false, Ordering::SeqCst);
     engine::mark_stopped();
 }
 
@@ -81,12 +125,15 @@ async fn run(fd: RawFd) -> io::Result<()> {
     let (udp_write, mut udp_read) = udp_socket.split();
     let (udp_reply_tx, mut udp_reply_rx) = mpsc::channel::<(Vec<u8>, SocketAddr, SocketAddr)>(256);
     let readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let flows: Arc<Mutex<HashMap<FlowKey, mpsc::Sender<Vec<u8>>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
     let (ingress_tx, mut ingress_rx) = mpsc::channel::<Vec<u8>>(256);
     let (egress_tx, mut egress_rx) = mpsc::unbounded_channel::<Vec<u8>>();
 
     let egress_lwip = egress_tx.clone();
     let reply_tx_lwip = udp_reply_tx.clone();
     let readers_lwip = Arc::clone(&readers);
+    let flows_lwip = Arc::clone(&flows);
     let lwip_task = tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -121,11 +168,14 @@ async fn run(fd: RawFd) -> io::Result<()> {
                 udp = udp_read.next() => {
                     match udp {
                         Some((payload, src, dst)) => {
-                            let reply_tx = reply_tx_lwip.clone();
-                            let readers = Arc::clone(&readers_lwip);
-                            tokio::spawn(async move {
-                                dispatch_udp(payload, src, dst, reply_tx, readers).await;
-                            });
+                            enqueue_udp(
+                                payload,
+                                src,
+                                dst,
+                                &flows_lwip,
+                                reply_tx_lwip.clone(),
+                                Arc::clone(&readers_lwip),
+                            );
                         }
                         None => break,
                     }
@@ -266,10 +316,144 @@ async fn read_first_payload(stream: &mut lwip::TcpStream) -> io::Result<Vec<u8>>
     }
 }
 
+fn enqueue_udp(
+    payload: Vec<u8>,
+    src: SocketAddr,
+    dst: SocketAddr,
+    flows: &Arc<Mutex<HashMap<FlowKey, mpsc::Sender<Vec<u8>>>>>,
+    reply_tx: mpsc::Sender<(Vec<u8>, SocketAddr, SocketAddr)>,
+    readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>>,
+) {
+    let key = (src, dst);
+    let mut map = flows.lock();
+    if let Some(tx) = map.get(&key) {
+        if !tx.is_closed() {
+            // A full queue drops the datagram. UDP clients retry.
+            let _ = tx.try_send(payload);
+            return;
+        }
+        map.remove(&key);
+    }
+    if map.len() >= MAX_FLOWS {
+        crate::hilog::warn(&format!("tun udp flow table full, drop {src} -> {dst}"));
+        return;
+    }
+    let (tx, rx) = mpsc::channel(FLOW_QUEUE);
+    let _ = tx.try_send(payload);
+    map.insert(key, tx);
+    drop(map);
+    let flows = Arc::clone(flows);
+    tokio::spawn(async move {
+        run_udp_flow(src, dst, rx, reply_tx, readers).await;
+        let mut map = flows.lock();
+        if map.get(&key).is_some_and(|tx| tx.is_closed()) {
+            map.remove(&key);
+        }
+    });
+}
+
+async fn run_udp_flow(
+    src: SocketAddr,
+    dst: SocketAddr,
+    mut rx: mpsc::Receiver<Vec<u8>>,
+    reply_tx: mpsc::Sender<(Vec<u8>, SocketAddr, SocketAddr)>,
+    readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>>,
+) {
+    let Some(first) = rx.recv().await else {
+        return;
+    };
+    let mut pending = vec![first];
+    let mut sniff_host = String::new();
+    if udp_host_missing(src, dst) && dst.port() == 443 {
+        sniff_host = sniff_quic(&mut pending, &mut rx).await;
+    }
+    crate::hilog::info(&format!(
+        "tun udp {src} -> {dst} sniff={sniff_host} held={}",
+        pending.len()
+    ));
+    for payload in pending {
+        dispatch_udp(
+            payload,
+            src,
+            dst,
+            &sniff_host,
+            reply_tx.clone(),
+            Arc::clone(&readers),
+        )
+        .await;
+    }
+    loop {
+        match tokio::time::timeout(UDP_FLOW_IDLE, rx.recv()).await {
+            Ok(Some(payload)) => {
+                dispatch_udp(
+                    payload,
+                    src,
+                    dst,
+                    &sniff_host,
+                    reply_tx.clone(),
+                    Arc::clone(&readers),
+                )
+                .await;
+            }
+            _ => break,
+        }
+    }
+}
+
+fn udp_host_missing(src: SocketAddr, dst: SocketAddr) -> bool {
+    let Some(tunnel) = engine::tunnel() else {
+        return false;
+    };
+    let mut metadata = udp_metadata(src, dst, "");
+    if matches!(
+        tunnel.inner().pre_handle_metadata(&mut metadata),
+        meow_tunnel::PreHandleVerdict::Drop
+    ) {
+        return false;
+    }
+    metadata.host.is_empty() && metadata.sniff_host.is_empty()
+}
+
+async fn sniff_quic(pending: &mut Vec<Vec<u8>>, rx: &mut mpsc::Receiver<Vec<u8>>) -> String {
+    let mut quic = sniffer_quic::QuicSniffer::default();
+    let deadline = tokio::time::Instant::now() + QUIC_SNIFF_TIMEOUT;
+    loop {
+        let Some(last) = pending.last() else {
+            return String::new();
+        };
+        match quic.feed(last) {
+            sniffer_quic::QuicSniffStep::Name(name) => return name.to_string(),
+            sniffer_quic::QuicSniffStep::Done => return String::new(),
+            sniffer_quic::QuicSniffStep::More => {}
+        }
+        if pending.len() >= QUIC_SNIFF_PACKETS {
+            return String::new();
+        }
+        match tokio::time::timeout_at(deadline, rx.recv()).await {
+            Ok(Some(payload)) => pending.push(payload),
+            _ => return String::new(),
+        }
+    }
+}
+
+fn udp_metadata(src: SocketAddr, dst: SocketAddr, sniff_host: &str) -> Metadata {
+    Metadata {
+        network: Network::Udp,
+        conn_type: ConnType::Tun,
+        src_ip: Some(src.ip()),
+        src_port: src.port(),
+        dst_ip: Some(dst.ip()),
+        dst_port: dst.port(),
+        sniff_host: sniff_host.into(),
+        ..Default::default()
+    }
+}
+
 async fn dispatch_udp(
     payload: Vec<u8>,
     src: SocketAddr,
     dst: SocketAddr,
+    sniff_host: &str,
     reply_tx: mpsc::Sender<(Vec<u8>, SocketAddr, SocketAddr)>,
     readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>>,
 ) {
@@ -277,15 +461,7 @@ async fn dispatch_udp(
         return;
     };
     let inner = tunnel.inner();
-    let mut metadata = Metadata {
-        network: Network::Udp,
-        conn_type: ConnType::Tun,
-        src_ip: Some(src.ip()),
-        src_port: src.port(),
-        dst_ip: Some(dst.ip()),
-        dst_port: dst.port(),
-        ..Default::default()
-    };
+    let mut metadata = udp_metadata(src, dst, sniff_host);
     if matches!(
         inner.pre_handle_metadata(&mut metadata),
         meow_tunnel::PreHandleVerdict::Drop

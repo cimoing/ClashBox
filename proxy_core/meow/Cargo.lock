@@ -1779,6 +1779,7 @@ name = "meow-ohos"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "boring",
  "futures",
  "libc",
  "meow-common",
@@ -1792,6 +1793,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "smol_str",
  "tokio",
  "tracing",
  "ureq",

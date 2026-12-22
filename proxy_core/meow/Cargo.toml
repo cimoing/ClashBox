@@ -54,6 +54,10 @@ meow-proxy = { path = "meow-rs/crates/meow-proxy", features = [
 ] }
 meow-trie = { path = "meow-rs/crates/meow-trie" }
 lwip = { package = "meow-lwip", path = "meow-rs/crates/meow-lwip" }
+# QUIC Initial decryption for TUN UDP sniffing. Same BoringSSL the proxy
+# stack already links.
+boring = "5.2"
+smol_str = "0.3"
 
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }

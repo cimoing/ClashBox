@@ -72,8 +72,13 @@ fn protect_blocking(fd: RawFd) -> io::Result<()> {
         if let Some(map) = WAITERS.lock().as_mut() {
             map.remove(&id);
         }
-        if *done {
+        if *done && TUN_ACTIVE.load(Ordering::SeqCst) {
             Ok(())
+        } else if *done {
+            Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("protect fd {fd} cancelled"),
+            ))
         } else {
             crate::hilog::error(&format!("protect fd {fd} id={id} timed out"));
             Err(io::Error::new(
@@ -90,7 +95,8 @@ pub fn install() {
 pub fn set_tun_active(active: bool) {
     TUN_ACTIVE.store(active, Ordering::SeqCst);
     if !active {
-        *EMIT.lock() = None;
+        // The startClash socket owns the emitter. Clearing it here made a
+        // TUN restart drop protect frames for the session that just started.
         if let Some(map) = WAITERS.lock().as_mut() {
             for slot in map.values() {
                 *slot.done.lock() = true;
