@@ -6,17 +6,19 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SDK="${OHOS_NATIVE_HOME:-/tmp/ohos-sdk/native/native}"
 TARGET="aarch64-unknown-linux-ohos"
 OUT="$ROOT/libs/arm64-v8a"
-VENDOR="$ROOT/meow/vendor/meow-rs"
-TAG="v0.33.1"
+SUBMODULE="$ROOT/meow/meow-rs"
 
 if [[ ! -x "$SDK/llvm/bin/aarch64-unknown-linux-ohos-clang" ]]; then
   echo "OHOS native SDK not found at $SDK" >&2
   exit 1
 fi
 
-if [[ ! -f "$VENDOR/Cargo.toml" ]]; then
-  mkdir -p "$ROOT/meow/vendor"
-  git clone --depth 1 --branch "$TAG" https://github.com/meow-rs/meow-rs.git "$VENDOR"
+if [[ ! -f "$SUBMODULE/Cargo.toml" ]]; then
+  git -C "$ROOT/.." submodule update --init proxy_core/meow/meow-rs
+fi
+if [[ ! -f "$SUBMODULE/Cargo.toml" ]]; then
+  echo "meow-rs submodule is missing at $SUBMODULE" >&2
+  exit 1
 fi
 
 export PATH="$SDK/llvm/bin:$PATH"

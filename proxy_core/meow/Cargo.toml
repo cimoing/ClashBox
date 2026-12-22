@@ -10,8 +10,8 @@ name = "meow_engine"
 crate-type = ["staticlib"]
 
 [dependencies]
-meow-tunnel = { path = "vendor/meow-rs/crates/meow-tunnel" }
-meow-config = { path = "vendor/meow-rs/crates/meow-config", features = [
+meow-tunnel = { path = "meow-rs/crates/meow-tunnel" }
+meow-config = { path = "meow-rs/crates/meow-config", features = [
     "ss",
     "ss-obfs",
     "ss-v2ray-plugin",
@@ -32,9 +32,9 @@ meow-config = { path = "vendor/meow-rs/crates/meow-config", features = [
     "gost-plugin",
     "dns-encrypted",
 ] }
-meow-dns = { path = "vendor/meow-rs/crates/meow-dns" }
-meow-common = { path = "vendor/meow-rs/crates/meow-common" }
-meow-proxy = { path = "vendor/meow-rs/crates/meow-proxy", features = [
+meow-dns = { path = "meow-rs/crates/meow-dns" }
+meow-common = { path = "meow-rs/crates/meow-common" }
+meow-proxy = { path = "meow-rs/crates/meow-proxy", features = [
     "ss",
     "trojan",
     "vless",
@@ -52,8 +52,8 @@ meow-proxy = { path = "vendor/meow-rs/crates/meow-proxy", features = [
     "jls",
     "gost-plugin",
 ] }
-meow-trie = { path = "vendor/meow-rs/crates/meow-trie" }
-lwip = { package = "meow-lwip", path = "vendor/meow-rs/crates/meow-lwip" }
+meow-trie = { path = "meow-rs/crates/meow-trie" }
+lwip = { package = "meow-lwip", path = "meow-rs/crates/meow-lwip" }
 
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
