@@ -16,122 +16,218 @@ export function nativeCoreName(): string {
   return currentKind === NativeCoreKind.MeowRs ? 'meow-rs' : 'mihomo'
 }
 
-function core() {
-  return currentKind === NativeCoreKind.MeowRs ? meow : flclash
+function useMeow(): boolean {
+  return currentKind === NativeCoreKind.MeowRs
 }
 
 export function initClash(path: string, version: string): void {
-  core().initClash(path, version)
+  if (useMeow()) {
+    meow.initClash(path, version)
+  } else {
+    flclash.initClash(path, version)
+  }
 }
 
 export function startIpc(path: string): void {
-  core().startIpc(path)
+  if (useMeow()) {
+    meow.startIpc(path)
+  } else {
+    flclash.startIpc(path)
+  }
 }
 
 export function startTun(fd: number, callback: (id: number, fd: number) => void): number {
-  return core().startTun(fd, callback)
+  if (useMeow()) {
+    return meow.startTun(fd, callback)
+  }
+  return flclash.startTun(fd, callback)
 }
 
 export function getVpnOptions(): string {
-  return core().getVpnOptions()
+  if (useMeow()) {
+    return meow.getVpnOptions()
+  }
+  return flclash.getVpnOptions()
 }
 
 export function setFdMap(fd: number): void {
-  core().setFdMap(fd)
+  if (useMeow()) {
+    meow.setFdMap(fd)
+  } else {
+    flclash.setFdMap(fd)
+  }
 }
 
 export function stopTun(): void {
-  core().stopTun()
+  if (useMeow()) {
+    meow.stopTun()
+  } else {
+    flclash.stopTun()
+  }
 }
 
 export function forceGc(): void {
-  core().forceGc()
+  if (useMeow()) {
+    meow.forceGc()
+  } else {
+    flclash.forceGc()
+  }
 }
 
 export function startListener(): void {
-  core().startListener()
+  if (useMeow()) {
+    meow.startListener()
+  } else {
+    flclash.startListener()
+  }
 }
 
 export function stopListener(): void {
-  core().stopListener()
+  if (useMeow()) {
+    meow.stopListener()
+  } else {
+    flclash.stopListener()
+  }
 }
 
 export function updateDns(dnsList: string): void {
-  core().updateDns(dnsList)
+  if (useMeow()) {
+    meow.updateDns(dnsList)
+  } else {
+    flclash.updateDns(dnsList)
+  }
 }
 
 export function closeConnections(): string {
-  return core().closeConnections()
+  if (useMeow()) {
+    return meow.closeConnections()
+  }
+  return flclash.closeConnections()
 }
 
 export function closeConnection(connectionId: string): string {
-  return core().closeConnection(connectionId)
+  if (useMeow()) {
+    return meow.closeConnection(connectionId)
+  }
+  return flclash.closeConnection(connectionId)
 }
 
 export function getProxies(): string {
-  return core().getProxies()
+  if (useMeow()) {
+    return meow.getProxies()
+  }
+  return flclash.getProxies()
 }
 
 export function getTraffic(): string {
-  return core().getTraffic()
+  if (useMeow()) {
+    return meow.getTraffic()
+  }
+  return flclash.getTraffic()
 }
 
 export function getTotalTraffic(): string {
-  return core().getTotalTraffic()
+  if (useMeow()) {
+    return meow.getTotalTraffic()
+  }
+  return flclash.getTotalTraffic()
 }
 
 export function startLog(callback: (message: string, value: string) => void): string {
-  return core().startLog(callback)
+  if (useMeow()) {
+    return meow.startLog(callback)
+  }
+  return flclash.startLog(callback)
 }
 
 export function getExternalProviders(): string {
-  return core().getExternalProviders()
+  if (useMeow()) {
+    return meow.getExternalProviders()
+  }
+  return flclash.getExternalProviders()
 }
 
 export function asyncTestDelay(paramsString: string): Promise<string> {
-  return core().asyncTestDelay(paramsString)
+  if (useMeow()) {
+    return meow.asyncTestDelay(paramsString)
+  }
+  return flclash.asyncTestDelay(paramsString)
 }
 
 export function updateConfig(paramsString: string): Promise<string> {
-  return core().updateConfig(paramsString)
+  if (useMeow()) {
+    return meow.updateConfig(paramsString)
+  }
+  return flclash.updateConfig(paramsString)
 }
 
 export function changeProxy(params: string): Promise<string> {
-  return core().changeProxy(params)
+  if (useMeow()) {
+    return meow.changeProxy(params)
+  }
+  return flclash.changeProxy(params)
 }
 
 export function updateExternalProvider(name: string): Promise<string> {
-  return core().updateExternalProvider(name)
+  if (useMeow()) {
+    return meow.updateExternalProvider(name)
+  }
+  return flclash.updateExternalProvider(name)
 }
 
 export function getCountryCode(ip: string): Promise<string> {
-  return core().getCountryCode(ip)
+  if (useMeow()) {
+    return meow.getCountryCode(ip)
+  }
+  return flclash.getCountryCode(ip)
 }
 
 export function updateGeoData(type: string, name: string): Promise<string> {
-  return core().updateGeoData(type, name)
+  if (useMeow()) {
+    return meow.updateGeoData(type, name)
+  }
+  return flclash.updateGeoData(type, name)
 }
 
 export function sideLoadExternalProvider(name: string, data: Uint8Array): Promise<string> {
-  return core().sideLoadExternalProvider(name, data)
+  if (useMeow()) {
+    return meow.sideLoadExternalProvider(name, data)
+  }
+  return flclash.sideLoadExternalProvider(name, data)
 }
 
 export function getConnections(): Promise<string> {
-  return core().getConnections()
+  if (useMeow()) {
+    return meow.getConnections()
+  }
+  return flclash.getConnections()
 }
 
 export function validateConfig(paramsString: string): Promise<string> {
-  return core().validateConfig(paramsString)
+  if (useMeow()) {
+    return meow.validateConfig(paramsString)
+  }
+  return flclash.validateConfig(paramsString)
 }
 
 export function registerMessage(callback: (message: string, value: string) => void): void {
-  core().registerMessage(callback)
+  if (useMeow()) {
+    meow.registerMessage(callback)
+  } else {
+    flclash.registerMessage(callback)
+  }
 }
 
 export function getRequestList(): string {
-  return core().getRequestList()
+  if (useMeow()) {
+    return meow.getRequestList()
+  }
+  return flclash.getRequestList()
 }
 
 export function clearRequestList(): string {
-  return core().clearRequestList()
+  if (useMeow()) {
+    return meow.clearRequestList()
+  }
+  return flclash.clearRequestList()
 }
