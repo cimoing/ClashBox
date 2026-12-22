@@ -59,7 +59,13 @@ impl EngineState {
 
 pub fn init(home: &str) {
     *HOME.lock() = home.to_string();
-    let _ = std::fs::create_dir_all(home);
+    let home_path = PathBuf::from(home);
+    let _ = std::fs::create_dir_all(&home_path);
+    // meow-rs resolves Country.mmdb / geosite.dat from this directory.
+    // Without it the loader falls back to $HOME/.config/meow, which on
+    // HarmonyOS is outside the ClashBox sandbox files.
+    meow_common::set_home_dir(home_path.clone());
+    prepare_geodata(&home_path);
     crate::protect::install();
     let _ = runtime();
     let mut state = STATE.lock();
@@ -460,6 +466,27 @@ pub fn force_gc() {}
 
 fn profile_path(profile_id: &str) -> PathBuf {
     PathBuf::from(home()).join("profiles").join(format!("{profile_id}.yaml"))
+}
+
+/// ClashBox ships mihomo geodata names. meow-rs looks for Country.mmdb and
+/// geosite.dat in the home directory, so copy the compatible files into place.
+fn prepare_geodata(home: &std::path::Path) {
+    ensure_geodata_file(home, "Country.mmdb", &["country.mmdb"]);
+    ensure_geodata_file(home, "geosite.dat", &["GeoSite.dat"]);
+    ensure_geodata_file(home, "GeoLite2-ASN.mmdb", &["ASN.mmdb"]);
+}
+
+fn ensure_geodata_file(home: &std::path::Path, dest_name: &str, sources: &[&str]) {
+    let dest = home.join(dest_name);
+    if dest.is_file() {
+        return;
+    }
+    for name in sources {
+        let src = home.join(name);
+        if src.is_file() && std::fs::copy(&src, &dest).is_ok() {
+            return;
+        }
+    }
 }
 
 fn now_ms() -> u128 {

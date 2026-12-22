@@ -813,8 +813,11 @@ export class ClashViewModel {
     writeFile(home + "/GeoIP.dat", geoip)
     let geoSite = await readFile(this.context?.resourceDir + "/GeoSite.dat")
     writeFile(home + "/GeoSite.dat", geoSite)
+    writeFile(home + "/geosite.dat", geoSite)
     let Country = await readFile(this.context?.resourceDir + "/ASN.mmdb")
     writeFile(home + "/ASN.mmdb", Country)
+    let countryMmdb = await readFile(this.context?.resourceDir + "/Country.mmdb")
+    writeFile(home + "/Country.mmdb", countryMmdb)
 
   }
 }
