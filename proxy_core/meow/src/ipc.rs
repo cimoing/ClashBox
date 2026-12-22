@@ -91,10 +91,12 @@ fn start_clash(mut stream: UnixStream, req: RpcRequest) {
     match tun::start(fd) {
         Ok(()) => {
             engine::mark_started();
+            crate::hilog::info(&format!("startClash ok fd={fd}"));
             let _ = write_result(&mut stream, req.key, req.method, "", "");
         }
         Err(err) => {
             protect::set_tun_active(false);
+            crate::hilog::error(&format!("startClash failed fd={fd}: {err}"));
             let _ = write_result(&mut stream, req.key, req.method, "", &err);
         }
     }
