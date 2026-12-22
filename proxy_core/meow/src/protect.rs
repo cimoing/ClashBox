@@ -33,6 +33,13 @@ impl meow_common::SocketProtector for HarmonyProtector {
         if !TUN_ACTIVE.load(Ordering::SeqCst) {
             return Ok(());
         }
+        // The dial runs on a Tokio worker. Waiting here would pin that
+        // worker until ArkTS finishes VpnConnection.protect.
+        tokio::task::block_in_place(|| protect_blocking(fd))
+    }
+}
+
+fn protect_blocking(fd: RawFd) -> io::Result<()> {
         let emit = EMIT.lock().clone();
         let Some(emit) = emit else {
             return Err(io::Error::new(
@@ -74,7 +81,6 @@ impl meow_common::SocketProtector for HarmonyProtector {
                 format!("protect fd {fd} timed out"),
             ))
         }
-    }
 }
 
 pub fn install() {

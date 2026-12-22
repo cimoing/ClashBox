@@ -65,6 +65,7 @@ pub fn init(home: &str) {
     // Without it the loader falls back to $HOME/.config/meow, which on
     // HarmonyOS is outside the ClashBox sandbox files.
     meow_common::set_home_dir(home_path.clone());
+    crate::hilog::install_tracing();
     crate::hilog::info(&format!("init home={home}"));
     prepare_geodata(&home_path);
     log_geodata_status(&home_path);
@@ -281,6 +282,14 @@ async fn apply_yaml(yaml: &str) -> Result<(), String> {
         }
         state.tunnel.clone().expect("tunnel")
     };
+    crate::hilog::info(&format!(
+        "apply mode={} rules={} proxies={} dns={} ipv6={}",
+        config.general.mode,
+        config.rules.len(),
+        config.proxies.len(),
+        config.dns.resolver.mode(),
+        config.general.ipv6
+    ));
     tunnel.set_resolver(Arc::clone(&config.dns.resolver), config.dns.enabled);
     tunnel.set_mode(config.general.mode);
     tunnel.set_dns_outbound_cell(config.provider_dns_cell.clone());
