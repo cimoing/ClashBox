@@ -41,9 +41,10 @@ pub fn start(fd: i32) -> Result<(), String> {
     }
     STOP.store(false, Ordering::SeqCst);
     set_nonblocking(fd).map_err(|e| e.to_string())?;
+    crate::hilog::info(&format!("tun start fd={fd}"));
     let handle = crate::runtime().spawn(async move {
         if let Err(err) = run(fd).await {
-            tracing::error!("tun loop ended: {err}");
+            crate::hilog::error(&format!("tun loop ended: {err}"));
         }
         ACTIVE.store(false, Ordering::SeqCst);
         protect::set_tun_active(false);
@@ -103,9 +104,10 @@ async fn run(fd: RawFd) -> io::Result<()> {
                 }
                 accepted = tcp_listener.next() => {
                     match accepted {
-                        Some((mut stream, local, remote)) => {
+                        // lwIP accept yields (stream, client, original destination).
+                        Some((mut stream, src, dst)) => {
                             tokio::spawn(async move {
-                                dispatch_tcp(&mut stream, local, remote).await;
+                                dispatch_tcp(&mut stream, src, dst).await;
                             });
                         }
                         None => break,
@@ -148,7 +150,7 @@ async fn run(fd: RawFd) -> io::Result<()> {
         let tun = match unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) } {
             Ok(tun) => tun,
             Err(err) => {
-                tracing::error!("tun poll failed: {err}");
+                crate::hilog::error(&format!("tun poll failed: {err}"));
                 return;
             }
         };
@@ -192,17 +194,19 @@ async fn run(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-async fn dispatch_tcp(stream: &mut lwip::TcpStream, local: SocketAddr, remote: SocketAddr) {
+async fn dispatch_tcp(stream: &mut lwip::TcpStream, src: SocketAddr, dst: SocketAddr) {
     let Some(tunnel) = engine::tunnel() else {
+        crate::hilog::warn("tun tcp dropped: tunnel is not ready");
         return;
     };
+    // TUN capture needs ConnType::Tun so DNS reverse mapping can recover the hostname.
     let metadata = Metadata {
         network: Network::Tcp,
-        conn_type: ConnType::Inner,
-        src_ip: Some(remote.ip()),
-        src_port: remote.port(),
-        dst_ip: Some(local.ip()),
-        dst_port: local.port(),
+        conn_type: ConnType::Tun,
+        src_ip: Some(src.ip()),
+        src_port: src.port(),
+        dst_ip: Some(dst.ip()),
+        dst_port: dst.port(),
         ..Default::default()
     };
     let mut prefix = Vec::new();
@@ -222,7 +226,7 @@ async fn dispatch_udp(
     let inner = tunnel.inner();
     let mut metadata = Metadata {
         network: Network::Udp,
-        conn_type: ConnType::Inner,
+        conn_type: ConnType::Tun,
         src_ip: Some(src.ip()),
         src_port: src.port(),
         dst_ip: Some(dst.ip()),
