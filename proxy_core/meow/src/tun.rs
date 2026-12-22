@@ -72,8 +72,11 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
 }
 
 async fn run(fd: RawFd) -> io::Result<()> {
+    // VPN 接口 MTU 默认 1400。lwIP 若仍按 1500 协商 MSS，回包会超过 TUN MTU 被丢掉。
+    let mtu = engine::vpn_mtu();
+    crate::hilog::info(&format!("tun stack mtu={mtu}"));
     let (mut stack, mut tcp_listener, udp_socket) =
-        NetStack::with_buffer_size(1024, 256).map_err(|e| io::Error::other(e.to_string()))?;
+        NetStack::with_mtu(mtu).map_err(|e| io::Error::other(e.to_string()))?;
     let (udp_write, mut udp_read) = udp_socket.split();
     let (udp_reply_tx, mut udp_reply_rx) = mpsc::channel::<(Vec<u8>, SocketAddr, SocketAddr)>(256);
     let readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -106,6 +109,7 @@ async fn run(fd: RawFd) -> io::Result<()> {
                     match accepted {
                         // lwIP accept yields (stream, client, original destination).
                         Some((mut stream, src, dst)) => {
+                            crate::hilog::info(&format!("tun tcp {src} -> {dst}"));
                             tokio::spawn(async move {
                                 dispatch_tcp(&mut stream, src, dst).await;
                             });
@@ -139,7 +143,10 @@ async fn run(fd: RawFd) -> io::Result<()> {
 
     let writer = tokio::spawn(async move {
         while let Some(pkt) = egress_rx.recv().await {
-            let _ = unsafe { libc::write(fd, pkt.as_ptr() as *const libc::c_void, pkt.len()) };
+            let n = unsafe { libc::write(fd, pkt.as_ptr() as *const libc::c_void, pkt.len()) };
+            if n < 0 {
+                crate::hilog::error(&format!("tun write failed bytes={}: {}", pkt.len(), io::Error::last_os_error()));
+            }
         }
     });
 
@@ -155,6 +162,7 @@ async fn run(fd: RawFd) -> io::Result<()> {
             }
         };
         let mut buf = vec![0u8; 65535];
+        let mut logged_first_packet = false;
         loop {
             if STOP.load(Ordering::SeqCst) {
                 break;
@@ -173,6 +181,11 @@ async fn run(fd: RawFd) -> io::Result<()> {
                     break;
                 }
                 let packet = buf[..n as usize].to_vec();
+                if !logged_first_packet {
+                    logged_first_packet = true;
+                    let version = packet.first().map(|byte| byte >> 4).unwrap_or(0);
+                    crate::hilog::info(&format!("tun first packet bytes={} ipv={version}", packet.len()));
+                }
                 if let Some(payload) = dns_query(&packet) {
                     let egress = reader_egress.clone();
                     tokio::spawn(async move {
@@ -296,6 +309,7 @@ async fn answer_dns(
         return;
     };
     let Ok(answer) = DnsServer::handle_query(&payload, &tunnel.resolver()).await else {
+        crate::hilog::warn("tun dns query failed");
         return;
     };
     if let Some(reply) = udp_reply(&request, &answer) {
