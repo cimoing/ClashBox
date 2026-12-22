@@ -749,7 +749,8 @@ struct ConfigurationPage {
   }
 
   async loadConfig(item: ConfigData, needUpdated: boolean = true) {
-    hilog.info(0xC011, componentName, `EditConfig UpdateConfig #loadConfig#加载配置: configName is [${this.currentTouchConfigData.configName}] 是否需要更新：${needUpdated && !item.disableUpdate} 更新时间：${item.updateTime}`)
+    hilog.info(0xC011, componentName, `EditConfig UpdateConfig #loadConfig#加载配置: configName is [${item.configName}] 是否需要更新：${needUpdated && !item.disableUpdate} 更新时间：${item.updateTime}`)
+    console.info(`[ClashLoad] 配置页加载 name=${item.configName} id=${item.configId} needUpdated=${needUpdated && !item.disableUpdate} disableUpdate=${item.disableUpdate}`)
     if (this.isLoading)
       return
     this.getUIContext().animateTo({
@@ -767,10 +768,12 @@ struct ConfigurationPage {
         ClashViewModel.updateProfileConfig(item.configId)
       }
       await ClashViewModel.socketProxy.reset()
-      await ClashViewModel.loadConfig(false, '配置页-加载')
-      hilog.info(0xC011, componentName, `EditConfig #loadConfig#更新并加载完成 configName is [${this.currentTouchConfigData.configName}]`)
+      const loaded = await ClashViewModel.loadConfig(false, '配置页-加载')
+      console.info(`[ClashLoad] 配置页加载结束 name=${item.configName} id=${item.configId} loaded=${loaded}`)
+      hilog.info(0xC011, componentName, `EditConfig #loadConfig#更新并加载完成 configName is [${item.configName}] loaded=${loaded}`)
     } catch (e) {
       console.debug("loadConfigList", e.message, JSON.stringify(e))
+      console.error(`[ClashLoad] 配置页加载异常 name=${item.configName} err=${e.message} text=${String(e)}`)
       Xb_ToastUtil.showToast({message: `${getResourceString($r('app.string.failed_load_config'), this)}` + (e.message || e), duration: 3000 })
     }
     this.getUIContext().animateTo({

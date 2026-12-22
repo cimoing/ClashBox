@@ -65,7 +65,9 @@ pub fn init(home: &str) {
     // Without it the loader falls back to $HOME/.config/meow, which on
     // HarmonyOS is outside the ClashBox sandbox files.
     meow_common::set_home_dir(home_path.clone());
+    crate::hilog::info(&format!("init home={home}"));
     prepare_geodata(&home_path);
+    log_geodata_status(&home_path);
     crate::protect::install();
     let _ = runtime();
     let mut state = STATE.lock();
@@ -195,9 +197,16 @@ pub fn vpn_options_json() -> String {
 }
 
 pub fn load_request(raw: &str) -> String {
+    crate::hilog::info(&format!("load request bytes={}", raw.len()));
     match runtime().block_on(load_request_async(raw)) {
-        Ok(()) => String::new(),
-        Err(err) => err,
+        Ok(()) => {
+            crate::hilog::info("load ok");
+            String::new()
+        }
+        Err(err) => {
+            crate::hilog::error(&format!("load failed: {err}"));
+            err
+        }
     }
 }
 
@@ -208,7 +217,15 @@ async fn load_request_async(raw: &str) -> Result<(), String> {
         STATE.lock().test_url = url;
     }
     let path = profile_path(&req.profile_id);
+    crate::hilog::info(&format!(
+        "load profile_id={} path={} exists={}",
+        req.profile_id,
+        path.display(),
+        path.is_file()
+    ));
+    log_geodata_status(PathBuf::from(home()).as_path());
     let yaml = std::fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {e}"))?;
+    crate::hilog::info(&format!("load yaml bytes={}", yaml.len()));
     let patched = crate::config::patch_yaml(&yaml, &req)?;
     apply_yaml(&patched).await?;
     apply_selected(&req.params.selected_map).await;
@@ -216,21 +233,38 @@ async fn load_request_async(raw: &str) -> Result<(), String> {
 }
 
 pub fn validate_file(path: &str) -> String {
+    crate::hilog::info(&format!("validate path={path}"));
     let yaml = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(err) => return err.to_string(),
+        Err(err) => {
+            let message = err.to_string();
+            crate::hilog::error(&format!("validate read failed: {message}"));
+            return message;
+        }
     };
     match runtime().block_on(meow_config::load_config_from_str(&yaml)) {
-        Ok(_) => String::new(),
-        Err(err) => err.to_string(),
+        Ok(_) => {
+            crate::hilog::info("validate ok");
+            String::new()
+        }
+        Err(err) => {
+            let message = err.to_string();
+            crate::hilog::error(&format!("validate failed: {message}"));
+            message
+        }
     }
 }
 
 async fn apply_yaml(yaml: &str) -> Result<(), String> {
     let prepared = crate::config::prepare_runtime_yaml(yaml)?;
+    crate::hilog::info(&format!("apply yaml bytes={}", prepared.len()));
     let config = meow_config::load_config_from_str(&prepared)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            let message = e.to_string();
+            crate::hilog::error(&format!("apply failed: {message}"));
+            message
+        })?;
     let tunnel = {
         let mut state = STATE.lock();
         if state.tunnel.is_none() {
@@ -476,17 +510,51 @@ fn prepare_geodata(home: &std::path::Path) {
     ensure_geodata_file(home, "GeoLite2-ASN.mmdb", &["ASN.mmdb"]);
 }
 
+fn log_geodata_status(home: &std::path::Path) {
+    for name in [
+        "Country.mmdb",
+        "country.mmdb",
+        "geoip.metadb",
+        "geosite.dat",
+        "GeoSite.dat",
+        "ASN.mmdb",
+        "GeoLite2-ASN.mmdb",
+    ] {
+        let path = home.join(name);
+        match std::fs::metadata(&path) {
+            Ok(meta) => crate::hilog::info(&format!(
+                "geodata {name} exists size={} path={}",
+                meta.len(),
+                path.display()
+            )),
+            Err(_) => crate::hilog::warn(&format!("geodata {name} missing path={}", path.display())),
+        }
+    }
+}
+
 fn ensure_geodata_file(home: &std::path::Path, dest_name: &str, sources: &[&str]) {
     let dest = home.join(dest_name);
     if dest.is_file() {
+        crate::hilog::info(&format!("geodata keep existing {dest_name}"));
         return;
     }
     for name in sources {
         let src = home.join(name);
-        if src.is_file() && std::fs::copy(&src, &dest).is_ok() {
-            return;
+        if src.is_file() {
+            match std::fs::copy(&src, &dest) {
+                Ok(bytes) => {
+                    crate::hilog::info(&format!(
+                        "geodata copied {name} -> {dest_name} bytes={bytes}"
+                    ));
+                    return;
+                }
+                Err(err) => crate::hilog::error(&format!(
+                    "geodata copy {name} -> {dest_name} failed: {err}"
+                )),
+            }
         }
     }
+    crate::hilog::warn(&format!("geodata {dest_name} still missing after prepare"));
 }
 
 fn now_ms() -> u128 {

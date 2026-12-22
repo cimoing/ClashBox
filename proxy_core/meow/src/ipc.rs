@@ -194,14 +194,29 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
 }
 
 fn download(url: &str, agent: &str, path: &str) -> Result<String, String> {
+    crate::hilog::info(&format!(
+        "download start url_len={} agent_len={} path={path}",
+        url.len(),
+        agent.len()
+    ));
     if path.is_empty() {
+        crate::hilog::error("download failed: filePath is empty");
         return Err("filePath is empty".to_string());
+    }
+    if url.is_empty() {
+        crate::hilog::error("download failed: url is empty");
+        return Err("url is empty".to_string());
     }
     let mut req = ureq::get(url).timeout(std::time::Duration::from_secs(20));
     if !agent.is_empty() {
         req = req.set("User-Agent", agent);
     }
-    let resp = req.call().map_err(|e| e.to_string())?;
+    let resp = req.call().map_err(|e| {
+        let message = e.to_string();
+        crate::hilog::error(&format!("download request failed: {message}"));
+        message
+    })?;
+    let status = resp.status();
     let disposition = resp.header("content-disposition").unwrap_or("").to_string();
     let userinfo = resp
         .header("subscription-userinfo")
@@ -210,11 +225,25 @@ fn download(url: &str, agent: &str, path: &str) -> Result<String, String> {
     let mut body = Vec::new();
     resp.into_reader()
         .read_to_end(&mut body)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            let message = e.to_string();
+            crate::hilog::error(&format!("download read body failed: {message}"));
+            message
+        })?;
     if let Some(parent) = std::path::Path::new(path).parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(path, body).map_err(|e| e.to_string())?;
+    std::fs::write(path, &body).map_err(|e| {
+        let message = e.to_string();
+        crate::hilog::error(&format!("download write failed: {message}"));
+        message
+    })?;
+    crate::hilog::info(&format!(
+        "download ok status={status} bytes={} disposition_len={} userinfo_len={}",
+        body.len(),
+        disposition.len(),
+        userinfo.len()
+    ));
     Ok(json!({
         "content-disposition": disposition,
         "subscription-userinfo": userinfo
