@@ -94,9 +94,12 @@ fn start_clash(mut stream: UnixStream, req: RpcRequest) {
             crate::hilog::error(&format!("protect emit skipped, socket closed id={id} fd={value}"));
         }
     })));
-    protect::set_tun_active(true);
     match tun::start(fd) {
         Ok(()) => {
+            // tun::start stops a previous session first, and that stop
+            // clears the protect flag. Enable it only after the new loop
+            // is running.
+            protect::set_tun_active(true);
             engine::mark_started();
             crate::hilog::info(&format!("startClash ok fd={fd}"));
             // Go 的 StartClash 不回空成功包。这条 socket 随后只推 protect 帧，
