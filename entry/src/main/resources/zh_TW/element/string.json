@@ -1150,7 +1150,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "目前使用 mihomo 核心"
+      "value": "選擇 mihomo 或 meow-rs 核心"
     },
     {
       "name": "favorite_configuration_tips",
@@ -1486,7 +1486,11 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "目前核心為 mihomo，運行在 VPN 擴充處理程序中"
+      "value": "目前核心為 %s，運行在 VPN 擴充處理程序中"
+    },
+    {
+      "name": "meow_kernel",
+      "value": "以 Rust 實作的 Clash 相容核心"
     },
     {
       "name": "switch_core_foreground_prompt",

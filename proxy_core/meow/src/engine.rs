@@ -1,0 +1,487 @@
+//! Engine lifecycle, config apply, proxy listing and delay tests.
+
+use crate::runtime;
+use meow_common::Proxy;
+use meow_dns::ResolverHostHook;
+use meow_tunnel::Tunnel;
+use parking_lot::Mutex;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static HOME: Mutex<String> = Mutex::new(String::new());
+static STATE: Mutex<EngineState> = Mutex::new(EngineState::new());
+
+struct EngineState {
+    tunnel: Option<Tunnel>,
+    loaded: bool,
+    listener: bool,
+    started_at_ms: Option<u128>,
+    test_url: String,
+    vpn: VpnState,
+}
+
+struct VpnState {
+    enable: bool,
+    tun_ip: String,
+    ipv6: bool,
+    route_address: Vec<String>,
+    access_mode: String,
+    accept: Vec<String>,
+    reject: Vec<String>,
+    mtu: i32,
+}
+
+impl EngineState {
+    const fn new() -> Self {
+        Self {
+            tunnel: None,
+            loaded: false,
+            listener: false,
+            started_at_ms: None,
+            test_url: String::new(),
+            vpn: VpnState {
+                enable: true,
+                tun_ip: String::new(),
+                ipv6: false,
+                route_address: Vec::new(),
+                access_mode: String::new(),
+                accept: Vec::new(),
+                reject: Vec::new(),
+                mtu: 1400,
+            },
+        }
+    }
+}
+
+pub fn init(home: &str) {
+    *HOME.lock() = home.to_string();
+    let _ = std::fs::create_dir_all(home);
+    crate::protect::install();
+    let _ = runtime();
+    let mut state = STATE.lock();
+    if state.tunnel.is_none() {
+        let resolver = Arc::new(meow_dns::Resolver::new_system(
+            std::sync::Arc::new(meow_trie::DomainTrie::new()),
+            true,
+            false,
+        ));
+        state.tunnel = Some(Tunnel::new(resolver));
+    }
+    if state.test_url.is_empty() {
+        state.test_url = "https://www.gstatic.com/generate_204".to_string();
+    }
+}
+
+pub fn home() -> String {
+    HOME.lock().clone()
+}
+
+pub fn tunnel() -> Option<Tunnel> {
+    STATE.lock().tunnel.clone()
+}
+
+pub fn set_listener(on: bool) {
+    STATE.lock().listener = on;
+}
+
+pub fn mark_started() {
+    let mut state = STATE.lock();
+    state.started_at_ms = Some(now_ms());
+}
+
+pub fn mark_stopped() {
+    STATE.lock().started_at_ms = None;
+}
+
+pub fn runtime_ms() -> String {
+    match STATE.lock().started_at_ms {
+        Some(started) => started.to_string(),
+        None => "clash服务未启动".to_string(),
+    }
+}
+
+pub fn config_inited() -> &'static str {
+    if STATE.lock().loaded {
+        "true"
+    } else {
+        "false"
+    }
+}
+
+pub fn set_option_state(raw: &str) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Options {
+        #[serde(rename = "tunIp")]
+        tun_ip: Option<String>,
+        ipv6: Option<bool>,
+        #[serde(rename = "routeAddress")]
+        route_address: Option<Vec<String>>,
+        #[serde(rename = "accessControl")]
+        access_control: Option<Access>,
+        mtu: Option<i32>,
+    }
+    #[derive(Deserialize)]
+    struct Access {
+        mode: Option<String>,
+        #[serde(rename = "acceptList")]
+        accept_list: Option<Vec<String>>,
+        #[serde(rename = "rejectList")]
+        reject_list: Option<Vec<String>>,
+    }
+    let parsed: Options = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let mut state = STATE.lock();
+    if let Some(ip) = parsed.tun_ip {
+        state.vpn.tun_ip = ip;
+    }
+    if let Some(ipv6) = parsed.ipv6 {
+        state.vpn.ipv6 = ipv6;
+    }
+    if let Some(routes) = parsed.route_address {
+        state.vpn.route_address = routes;
+    }
+    if let Some(access) = parsed.access_control {
+        state.vpn.access_mode = access.mode.unwrap_or_default();
+        state.vpn.accept = access.accept_list.unwrap_or_default();
+        state.vpn.reject = access.reject_list.unwrap_or_default();
+    }
+    if let Some(mtu) = parsed.mtu {
+        state.vpn.mtu = mtu;
+    }
+    Ok(())
+}
+
+pub fn vpn_options_json() -> String {
+    let state = STATE.lock();
+    let ipv4 = if state.vpn.tun_ip.is_empty() {
+        "172.19.0.1/30".to_string()
+    } else {
+        state.vpn.tun_ip.clone()
+    };
+    let ipv6 = if state.vpn.ipv6 {
+        "fdfe:dcba:9876::1/126"
+    } else {
+        ""
+    };
+    json!({
+        "enable": state.vpn.enable,
+        "port": 7890,
+        "ipv4Address": ipv4,
+        "ipv6Address": ipv6,
+        "ipv6": state.vpn.ipv6,
+        "accessControl": {
+            "mode": state.vpn.access_mode,
+            "acceptList": state.vpn.accept,
+            "rejectList": state.vpn.reject,
+            "isFilterSystemApp": false
+        },
+        "systemProxy": false,
+        "allowBypass": false,
+        "routeAddress": state.vpn.route_address,
+        "bypassDomain": [],
+        "dnsServerAddress": "172.19.0.2",
+        "mtu": state.vpn.mtu
+    })
+    .to_string()
+}
+
+pub fn load_request(raw: &str) -> String {
+    match runtime().block_on(load_request_async(raw)) {
+        Ok(()) => String::new(),
+        Err(err) => err,
+    }
+}
+
+async fn load_request_async(raw: &str) -> Result<(), String> {
+    let req: crate::config::LoadRequest =
+        serde_json::from_str(raw).map_err(|e| format!("配置请求无效: {e}"))?;
+    if let Some(url) = req.params.test_url.clone().filter(|u| !u.is_empty()) {
+        STATE.lock().test_url = url;
+    }
+    let path = profile_path(&req.profile_id);
+    let yaml = std::fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {e}"))?;
+    let patched = crate::config::patch_yaml(&yaml, &req)?;
+    apply_yaml(&patched).await?;
+    apply_selected(&req.params.selected_map).await;
+    Ok(())
+}
+
+pub fn validate_file(path: &str) -> String {
+    let yaml = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => return err.to_string(),
+    };
+    match runtime().block_on(meow_config::load_config_from_str(&yaml)) {
+        Ok(_) => String::new(),
+        Err(err) => err.to_string(),
+    }
+}
+
+async fn apply_yaml(yaml: &str) -> Result<(), String> {
+    let prepared = crate::config::prepare_runtime_yaml(yaml)?;
+    let config = meow_config::load_config_from_str(&prepared)
+        .await
+        .map_err(|e| e.to_string())?;
+    let tunnel = {
+        let mut state = STATE.lock();
+        if state.tunnel.is_none() {
+            state.tunnel = Some(Tunnel::new_with_slot(config.dns.resolver_slot.clone()));
+        }
+        state.tunnel.clone().expect("tunnel")
+    };
+    tunnel.set_resolver(Arc::clone(&config.dns.resolver), config.dns.enabled);
+    tunnel.set_mode(config.general.mode);
+    tunnel.set_dns_outbound_cell(config.provider_dns_cell.clone());
+    tunnel.set_selection_backing(Arc::clone(&config.selection));
+    tunnel.update_routing(
+        config.proxies,
+        config.rules,
+        config.sub_rules.into_iter().collect(),
+        config.dialer_registry,
+    );
+    tunnel.spawn_background_tasks();
+    meow_common::set_host_resolver(Arc::new(ResolverHostHook::new(tunnel.resolver())));
+    #[cfg(target_env = "ohos")]
+    meow_common::set_bootstrap_host_resolver(Arc::new(ResolverHostHook::new(tunnel.resolver())));
+    let mut state = STATE.lock();
+    state.loaded = true;
+    Ok(())
+}
+
+async fn apply_selected(selected: &HashMap<String, String>) {
+    let Some(tunnel) = tunnel() else {
+        return;
+    };
+    let proxies = tunnel.route_snapshot().proxies.clone();
+    for (group, name) in selected {
+        let Some(proxy) = proxies.get(group.as_str()) else {
+            continue;
+        };
+        if let Some(selection) = proxy.selection() {
+            if let Err(err) = selection.set(name).await {
+                tracing::warn!("select {group} -> {name} failed: {err}");
+            }
+        }
+    }
+}
+
+pub fn change_proxy(group: &str, name: &str) -> String {
+    let Some(tunnel) = tunnel() else {
+        return "内核未初始化".to_string();
+    };
+    let proxies = tunnel.route_snapshot().proxies.clone();
+    let Some(proxy) = proxies.get(group) else {
+        return "Not found group".to_string();
+    };
+    let Some(selection) = proxy.selection() else {
+        return "Group is not selectable".to_string();
+    };
+    if name.is_empty() {
+        selection.force_set(None);
+        return String::new();
+    }
+    match runtime().block_on(selection.set(name)) {
+        Ok(()) => String::new(),
+        Err(err) => err.to_string(),
+    }
+}
+
+pub fn proxies_json() -> String {
+    let Some(tunnel) = tunnel() else {
+        return "{}".to_string();
+    };
+    let snapshot = tunnel.route_snapshot();
+    let mut out = Map::new();
+    for (name, proxy) in snapshot.proxies.iter() {
+        out.insert(name.to_string(), proxy_json(proxy));
+        if let Some(members) = proxy.member_proxies() {
+            for member in members {
+                out.entry(member.name().to_string())
+                    .or_insert_with(|| proxy_json(&member));
+            }
+        }
+    }
+    Value::Object(out).to_string()
+}
+
+fn proxy_json(proxy: &Arc<dyn Proxy>) -> Value {
+    let history: Vec<Value> = proxy
+        .delay_history()
+        .into_iter()
+        .map(|item| {
+            json!({
+                "time": rfc3339(item.time),
+                "delay": item.delay
+            })
+        })
+        .collect();
+    let mut obj = json!({
+        "name": proxy.name(),
+        "type": proxy.adapter_type().to_string(),
+        "udp": proxy.support_udp(),
+        "history": history,
+    });
+    if let Some(members) = proxy.members() {
+        obj["all"] = json!(members);
+        obj["now"] = json!(proxy.current().unwrap_or_default());
+    }
+    obj
+}
+
+pub fn traffic_json(total: bool) -> String {
+    let Some(tunnel) = tunnel() else {
+        return json!({"up": 0, "down": 0}).to_string();
+    };
+    let stats = &tunnel.inner().stats;
+    stats.sample_traffic();
+    let (up_rate, down_rate, up_total, down_total) = stats.traffic_snapshot();
+    if total {
+        json!({"up": up_total, "down": down_total}).to_string()
+    } else {
+        json!({"up": up_rate, "down": down_rate}).to_string()
+    }
+}
+
+pub fn delay_test(name: &str, timeout_ms: i64, test_url: &str) -> String {
+    let url = if test_url.is_empty() {
+        let stored = STATE.lock().test_url.clone();
+        if stored.is_empty() {
+            "https://www.gstatic.com/generate_204".to_string()
+        } else {
+            stored
+        }
+    } else {
+        test_url.to_string()
+    };
+    let timeout = Duration::from_millis(timeout_ms.max(1) as u64);
+    let Some(tunnel) = tunnel() else {
+        return delay_json(name, -1, "内核未初始化");
+    };
+    let proxy = find_proxy(&tunnel, name);
+    let Some(proxy) = proxy else {
+        return delay_json(name, -1, "proxy not found");
+    };
+    match runtime().block_on(meow_proxy::health::url_test(
+        proxy.as_ref(),
+        &url,
+        None,
+        timeout,
+    )) {
+        Ok(0) => delay_json(name, -1, "delay is 0"),
+        Ok(delay) => delay_json(name, delay as i32, ""),
+        Err(err) => delay_json(name, -1, &format!("{err:?}")),
+    }
+}
+
+pub fn delay_test_batch(raw: &str) -> String {
+    #[derive(Deserialize)]
+    struct Batch {
+        #[serde(rename = "proxy-names")]
+        proxy_names: Vec<String>,
+        timeout: i64,
+        #[serde(rename = "test-url")]
+        test_url: Option<String>,
+    }
+    let Ok(batch) = serde_json::from_str::<Batch>(raw) else {
+        return "[]".to_string();
+    };
+    let url = batch.test_url.unwrap_or_default();
+    let mut results = Vec::new();
+    for name in batch.proxy_names {
+        let one = delay_test(&name, batch.timeout, &url);
+        if let Ok(value) = serde_json::from_str::<Value>(&one) {
+            results.push(value);
+        }
+    }
+    Value::Array(results).to_string()
+}
+
+fn find_proxy(tunnel: &Tunnel, name: &str) -> Option<Arc<dyn Proxy>> {
+    let snapshot = tunnel.route_snapshot();
+    if let Some(proxy) = snapshot.proxies.get(name) {
+        return Some(Arc::clone(proxy));
+    }
+    for proxy in snapshot.proxies.values() {
+        if let Some(members) = proxy.member_proxies() {
+            if let Some(found) = members.into_iter().find(|member| member.name() == name) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn delay_json(name: &str, value: i32, error: &str) -> String {
+    let mut obj = json!({"name": name, "value": value});
+    if !error.is_empty() {
+        obj["error"] = json!(error);
+    }
+    obj.to_string()
+}
+
+pub fn close_connections() {
+    if let Some(tunnel) = tunnel() {
+        tunnel.inner().stats.close_all_connections();
+        tunnel.close_all_udp_sessions();
+    }
+}
+
+pub fn close_connection(id: &str) {
+    if let (Some(tunnel), Ok(uuid)) = (tunnel(), uuid::Uuid::parse_str(id)) {
+        tunnel.inner().stats.close_connection(uuid);
+    }
+}
+
+pub fn connections_json() -> String {
+    let (up, down) = tunnel()
+        .map(|tunnel| tunnel.inner().stats.snapshot())
+        .unwrap_or((0, 0));
+    json!({
+        "downloadTotal": down,
+        "uploadTotal": up,
+        "connections": [],
+        "memory": 0
+    })
+    .to_string()
+}
+
+pub fn providers_json() -> String {
+    "[]".to_string()
+}
+
+pub fn update_system_dns(list: &str) {
+    tracing::info!("system dns updated: {list}");
+}
+
+pub fn force_gc() {}
+
+fn profile_path(profile_id: &str) -> PathBuf {
+    PathBuf::from(home()).join("profiles").join(format!("{profile_id}.yaml"))
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn rfc3339(time: SystemTime) -> String {
+    let secs = time
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!("{secs}")
+}
+
+pub fn log_line(level: &str, payload: &str) -> String {
+    json!({
+        "logLevel": level,
+        "payload": payload,
+        "time": now_ms() as u64
+    })
+    .to_string()
+}

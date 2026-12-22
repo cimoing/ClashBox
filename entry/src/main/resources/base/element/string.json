@@ -1162,7 +1162,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "当前使用 mihomo 内核"
+      "value": "选择 mihomo 或 meow-rs 内核"
     },
     {
       "name": "favorite_configuration_tips",
@@ -1498,7 +1498,11 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "当前内核为 mihomo，运行在 VPN 扩展进程中"
+      "value": "当前内核为 %s，运行在 VPN 扩展进程中"
+    },
+    {
+      "name": "meow_kernel",
+      "value": "Rust 实现的 Clash 兼容内核"
     },
     {
       "name": "switch_core_foreground_prompt",

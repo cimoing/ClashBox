@@ -22,7 +22,7 @@ import {
   startListener,
   stopListener,
   updateDns
-} from 'libflclash.so';
+} from './NativeCore';
 import { Address, AddressWithPrefix, CommonVpnService, cidrToRoute, VpnConfig } from './CommonVpnService';
 import { JSON, util } from '@kit.ArkTS';
 import { RpcRequest, RpcResult } from './RpcRequest';

@@ -1142,7 +1142,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "Current kernel is mihomo"
+      "value": "Choose the mihomo or meow-rs kernel"
     },
     {
       "name": "kernel",
@@ -1486,7 +1486,11 @@
     },
     {
       "name": "switch_core_prompt",
-      "value": "The current kernel is mihomo and runs in the VPN extension process"
+      "value": "The current kernel is %s and runs in the VPN extension process"
+    },
+    {
+      "name": "meow_kernel",
+      "value": "Clash-compatible kernel written in Rust"
     },
     {
       "name": "switch_core_foreground_prompt",

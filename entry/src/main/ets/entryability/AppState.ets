@@ -28,6 +28,18 @@ export enum ClashCore {
   // 非mihomo用于开发调试， ui进程运行vpn核心；调试vpn核心崩溃和杀进程问题
   ClashMeta,
   ClashRs,
+  MeowRs = 3,
+}
+
+export function normalizeClashCore(core: ClashCore | undefined): ClashCore {
+  if (core === ClashCore.MeowRs) {
+    return ClashCore.MeowRs
+  }
+  return ClashCore.mihomo
+}
+
+export function clashCoreLabel(core: ClashCore | undefined): string {
+  return normalizeClashCore(core) === ClashCore.MeowRs ? 'meow-rs' : 'mihomo'
 }
 export class AppFlowingState{
   traffics: TrafficQueue = new TrafficQueue(12)
@@ -225,8 +237,9 @@ export class AppState {
     const appConfig = AppStorage.get<AppConfig>("appConfig")
     if (appConfig) {
       let changed = false
-      if (appConfig.clashCore !== ClashCore.mihomo) {
-        appConfig.clashCore = ClashCore.mihomo
+      const normalizedCore = normalizeClashCore(appConfig.clashCore)
+      if (appConfig.clashCore !== normalizedCore) {
+        appConfig.clashCore = normalizedCore
         changed = true
       }
       const normalizedTestUrl = normalizeDelayTestUrl(appConfig.testUrl)

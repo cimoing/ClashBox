@@ -9,6 +9,7 @@
     "libproxy_core.so": "file:./src/main/cpp/types/libproxy_core",
     "xb_components": "file:./../xb_components",
     "libflclash.so": "file:./src/main/cpp/types/libflclash",
+    "libmeow.so": "file:./src/main/cpp/types/libmeow",
     "@devzeng/quickjs": "^0.1.0"
   },
   "devDependencies": {},

@@ -1,0 +1,74 @@
+[package]
+name = "meow-ohos"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "HarmonyOS embed of the meow-rs proxy kernel for ClashBox"
+
+[lib]
+name = "meow_engine"
+crate-type = ["staticlib"]
+
+[dependencies]
+meow-tunnel = { path = "vendor/meow-rs/crates/meow-tunnel" }
+meow-config = { path = "vendor/meow-rs/crates/meow-config", features = [
+    "ss",
+    "ss-obfs",
+    "ss-v2ray-plugin",
+    "trojan",
+    "vless",
+    "vless-vision",
+    "vless-encryption",
+    "vmess",
+    "snell",
+    "hysteria2",
+    "anytls",
+    "ech-tls-tunnel",
+    "mux",
+    "kcptun",
+    "shadow-tls",
+    "restls",
+    "jls",
+    "gost-plugin",
+    "dns-encrypted",
+] }
+meow-dns = { path = "vendor/meow-rs/crates/meow-dns" }
+meow-common = { path = "vendor/meow-rs/crates/meow-common" }
+meow-proxy = { path = "vendor/meow-rs/crates/meow-proxy", features = [
+    "ss",
+    "trojan",
+    "vless",
+    "vless-vision",
+    "vless-encryption",
+    "vmess",
+    "snell",
+    "hysteria2",
+    "anytls",
+    "ech-tls-tunnel",
+    "mux",
+    "kcptun",
+    "shadow-tls",
+    "restls",
+    "jls",
+    "gost-plugin",
+] }
+meow-trie = { path = "vendor/meow-rs/crates/meow-trie" }
+lwip = { package = "meow-lwip", path = "vendor/meow-rs/crates/meow-lwip" }
+
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+parking_lot = "0.12"
+futures = "0.3"
+anyhow = "1"
+libc = "0.2"
+tracing = "0.1"
+ureq = { version = "2", features = ["tls"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+strip = true

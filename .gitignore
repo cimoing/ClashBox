@@ -33,3 +33,7 @@ build-profile.signing.json5
 **/material/
 # 可选：本地检出的 OHOS 适配 mihomo 源码（见 proxy_core/src/flclash/CORE_SOURCE.md）
 /proxy_core/src/flclash/core/
+# meow-rs 交叉编译缓存与上游源码检出
+/proxy_core/meow/target/
+/proxy_core/meow/vendor/
+/proxy_core/meow/ohos-link/
