@@ -71,6 +71,8 @@ export class FlClashVpnService extends CommonVpnService {
   private clashSocket: socket.LocalSocket | undefined
   private textDecoder: util.TextDecoder = new util.TextDecoder()
   private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
+  /** VPN 刚拉起时系统会连发 netAvailable，这时还没有业务连接可关 */
+  private ignoreStartupNetworkChange: boolean = false
 
   override async onRemoteMessageRequest(client: socket.LocalSocketConnection, message: socket.LocalSocketMessageInfo): Promise<void> {
     let request = JSON.parse(this.textDecoder.decodeToString(new Uint8Array(message.message))) as RpcRequest
@@ -197,6 +199,7 @@ export class FlClashVpnService extends CommonVpnService {
     try {
       tunFd = await super.getTunFd(config)
       if (tunFd > -1) {
+        this.ignoreStartupNetworkChange = true
         this.startClash(tunFd)
         this.startNetworkMonitor()
       }
@@ -219,6 +222,11 @@ export class FlClashVpnService extends CommonVpnService {
    * 不在此处销毁/重建 VPN 连接，避免与 UI 看门狗叠加成启停竞态。
    */
   private async onNetworkChanged(): Promise<void> {
+    if (this.ignoreStartupNetworkChange) {
+      this.ignoreStartupNetworkChange = false
+      console.info('ClashVPN ignore startup network change')
+      return
+    }
     console.info('ClashVPN network changed, refreshing DNS and connections via NAPI')
     try {
       const closeStartedAt = Date.now()

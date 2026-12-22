@@ -16,8 +16,9 @@ use std::net::SocketAddr;
 use std::os::unix::io::RawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::unix::AsyncFd;
-use tokio::io::Interest;
+use tokio::io::{AsyncReadExt, Interest};
 use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinHandle;
 
@@ -212,8 +213,18 @@ async fn dispatch_tcp(stream: &mut lwip::TcpStream, src: SocketAddr, dst: Socket
         crate::hilog::warn("tun tcp dropped: tunnel is not ready");
         return;
     };
+    // Official TUN reads the client's first bytes before dialing, then
+    // replays them upstream. Real destination IPs are not fake-ip, so
+    // handle_tcp_stream skips its own sniff and domain rules never see SNI.
+    let mut prefix = match read_first_payload(stream).await {
+        Ok(prefix) => prefix,
+        Err(err) => {
+            crate::hilog::warn(&format!("tun tcp {src} -> {dst} closed before payload: {err}"));
+            return;
+        }
+    };
     // TUN capture needs ConnType::Tun so DNS reverse mapping can recover the hostname.
-    let metadata = Metadata {
+    let mut metadata = Metadata {
         network: Network::Tcp,
         conn_type: ConnType::Tun,
         src_ip: Some(src.ip()),
@@ -222,8 +233,37 @@ async fn dispatch_tcp(stream: &mut lwip::TcpStream, src: SocketAddr, dst: Socket
         dst_port: dst.port(),
         ..Default::default()
     };
-    let mut prefix = Vec::new();
+    tunnel.inner().prefill_inbound_host(&mut metadata);
+    if metadata.sniff_host.is_empty() {
+        if let Some(name) = meow_common::sniffer::sniff_tls(&prefix)
+            .or_else(|| meow_common::sniffer::sniff_http(&prefix))
+        {
+            metadata.sniff_host = name;
+        }
+    }
+    crate::hilog::info(&format!(
+        "tun route {src} -> {dst} host={} sniff={} prefix={}",
+        metadata.host,
+        metadata.sniff_host,
+        prefix.len()
+    ));
     meow_tunnel::tcp::handle_tcp_stream(tunnel.inner(), stream, metadata, &mut prefix).await;
+}
+
+async fn read_first_payload(stream: &mut lwip::TcpStream) -> io::Result<Vec<u8>> {
+    let mut buf = vec![0u8; 8192];
+    match tokio::time::timeout(Duration::from_millis(200), stream.read(&mut buf)).await {
+        Ok(Ok(0)) => Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "peer closed before sending payload",
+        )),
+        Ok(Ok(n)) => {
+            buf.truncate(n);
+            Ok(buf)
+        }
+        Ok(Err(err)) => Err(err),
+        Err(_) => Ok(Vec::new()),
+    }
 }
 
 async fn dispatch_udp(
@@ -308,12 +348,45 @@ async fn answer_dns(
     let Some(tunnel) = engine::tunnel() else {
         return;
     };
+    let name = dns_qname(&payload).unwrap_or_else(|| "?".to_string());
     let Ok(answer) = DnsServer::handle_query(&payload, &tunnel.resolver()).await else {
-        crate::hilog::warn("tun dns query failed");
+        crate::hilog::warn(&format!("tun dns query failed name={name}"));
         return;
     };
+    crate::hilog::info(&format!(
+        "tun dns name={name} query={} answer={}",
+        payload.len(),
+        answer.len()
+    ));
     if let Some(reply) = udp_reply(&request, &answer) {
         let _ = egress.send(reply);
+    } else {
+        crate::hilog::warn(&format!("tun dns reply build failed name={name}"));
+    }
+}
+
+fn dns_qname(payload: &[u8]) -> Option<String> {
+    if payload.len() < 13 {
+        return None;
+    }
+    let mut index = 12;
+    let mut labels = Vec::new();
+    while index < payload.len() {
+        let len = payload[index] as usize;
+        index += 1;
+        if len == 0 {
+            break;
+        }
+        if len > 63 || index + len > payload.len() {
+            return None;
+        }
+        labels.push(String::from_utf8_lossy(&payload[index..index + len]).into_owned());
+        index += len;
+    }
+    if labels.is_empty() {
+        None
+    } else {
+        Some(labels.join("."))
     }
 }
 
