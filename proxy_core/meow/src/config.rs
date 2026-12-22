@@ -48,7 +48,43 @@ pub fn patch_yaml(yaml: &str, req: &LoadRequest) -> Result<String, String> {
             map.insert(Yaml::String("dns".into()), dns_yaml);
         }
     }
+    drop_blank_fake_ip_ranges(map);
     serde_yaml::to_string(&doc).map_err(|e| e.to_string())
+}
+
+/// mihomo treats an empty `fake-ip-range6` as unset. ClashBox's DNS form
+/// stores that default as `""`, and meow-rs rejects the empty string as an
+/// invalid IPv6 CIDR (`invalid IP address syntax`). Drop blank ranges so
+/// fake-ip mode can load and the kernel keeps its own default pool.
+pub fn sanitize_dns_yaml(yaml: &str) -> Result<String, String> {
+    let mut doc: Yaml = serde_yaml::from_str(yaml).map_err(|e| e.to_string())?;
+    if let Yaml::Mapping(map) = &mut doc {
+        drop_blank_fake_ip_ranges(map);
+    }
+    serde_yaml::to_string(&doc).map_err(|e| e.to_string())
+}
+
+fn drop_blank_fake_ip_ranges(map: &mut serde_yaml::Mapping) {
+    let dns_key = Yaml::String("dns".into());
+    let Some(Yaml::Mapping(dns)) = map.get_mut(&dns_key) else {
+        return;
+    };
+    drop_blank_fake_ip_range_fields(dns);
+}
+
+fn drop_blank_fake_ip_range_fields(dns: &mut serde_yaml::Mapping) {
+    for key in ["fake-ip-range", "fake-ip-range6"] {
+        let yaml_key = Yaml::String(key.into());
+        let blank = match dns.get(&yaml_key) {
+            Some(Yaml::String(value)) => value.trim().is_empty(),
+            Some(Yaml::Null) => true,
+            _ => false,
+        };
+        if blank {
+            dns.remove(&yaml_key);
+            crate::hilog::info(&format!("drop blank dns.{key}"));
+        }
+    }
 }
 
 /// Drop listener binds. ClashBox feeds TUN packets in process, so a profile
@@ -75,6 +111,7 @@ pub fn prepare_runtime_yaml(yaml: &str) -> Result<String, String> {
         dns.insert(Yaml::String("enable".into()), Yaml::Bool(true));
         dns.entry(Yaml::String("listen".into()))
             .or_insert(Yaml::String(String::new()));
+        drop_blank_fake_ip_range_fields(&mut dns);
         if !dns.contains_key(Yaml::String("nameserver".into())) {
             dns.insert(
                 Yaml::String("nameserver".into()),
@@ -87,4 +124,32 @@ pub fn prepare_runtime_yaml(yaml: &str) -> Result<String, String> {
         map.insert(dns_key, Yaml::Mapping(dns));
     }
     serde_yaml::to_string(&doc).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_fake_ip_range6_is_dropped() {
+        let yaml = "dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: \"\"\n";
+        let sanitized = sanitize_dns_yaml(yaml).unwrap();
+        assert!(!sanitized.contains("fake-ip-range6"));
+        assert!(sanitized.contains("198.18.0.1/16"));
+    }
+
+    #[test]
+    fn valid_fake_ip_range6_is_kept() {
+        let yaml = "dns:\n  fake-ip-range6: fdfe:dcba:9876::1/64\n";
+        let sanitized = sanitize_dns_yaml(yaml).unwrap();
+        assert!(sanitized.contains("fdfe:dcba:9876::1/64"));
+    }
+
+    #[test]
+    fn runtime_prepare_drops_blank_range6() {
+        let yaml = "mixed-port: 7890\ndns:\n  enhanced-mode: fake-ip\n  fake-ip-range6: \"\"\n";
+        let prepared = prepare_runtime_yaml(yaml).unwrap();
+        assert!(!prepared.contains("fake-ip-range6"));
+        assert!(!prepared.contains("mixed-port"));
+    }
 }

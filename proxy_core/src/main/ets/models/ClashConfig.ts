@@ -250,7 +250,7 @@ export class Dns {
   /** 缓存算法: mihomo 枚举 lru | lfu | arc (默认 lru) */
   "cache-algorithm"?: string = "lru";
   /** Fake-IP IPv6 范围: 仅 dns.ipv6=true 时生效, 缺省由内核推导 */
-  "fake-ip-range6"?: string = "";
+  "fake-ip-range6"?: string;
   /** fake-ip 有效时间(秒): 默认 1 */
   "fake-ip-ttl"?: number = 1;
   /** fallback 懒查询: false=并发查询(UI 显示"fallback并发"), true=懒查询 */
