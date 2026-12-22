@@ -17,7 +17,7 @@ import TopBuilder from "./TopBuilder"
 import { Xb_Studio, Xb_ToastUtil,} from "xb_components"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { LengthMetrics, PromptAction, SymbolGlyphModifier } from "@kit.ArkUI"
-import { AppConfig, isEnd, UIConfig } from "../../entryability/AppState"
+import { AppConfig, ClashCore, isEnd, UIConfig } from "../../entryability/AppState"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { removeItemsByIndex } from "../../common/utils/RemoveItemsUtils"
 import { customVibrator } from "../../common/utils/VibratorUtil"
@@ -183,7 +183,8 @@ struct About {
     hilog.info(0xFF00, "SettingsKerneltestTag", "当前显示内核：%{public}d", this.appConfig.clashCore)
     const showItem = this.aboutList[0]
     if (showItem && showItem.children) {
-      showItem.children[1].subtitle = `mihomo ${showItem.children[1].subtitle}`
+      const coreName = this.appConfig.clashCore === ClashCore.MeowRs ? 'meow-rs' : 'mihomo'
+      showItem.children[1].subtitle = `${coreName} ${showItem.children[1].subtitle}`
       // 使用splice来更新父组件数组
       this.aboutList.splice(0, 1, showItem)
     }

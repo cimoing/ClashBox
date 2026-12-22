@@ -1,0 +1,411 @@
+//! Userspace TUN bridge: raw IP packets from the HarmonyOS VPN fd are
+//! terminated by lwIP, then handed to the meow-rs tunnel. UDP/53 is answered
+//! in process so the VPN DNS address does not depend on a loopback listener.
+
+use crate::engine;
+use crate::protect;
+use futures::{SinkExt, StreamExt};
+use lwip::NetStack;
+use meow_common::{ConnType, Metadata, Network};
+use meow_dns::DnsServer;
+use meow_tunnel::udp::UdpSession;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::io;
+use std::net::SocketAddr;
+use std::os::unix::io::RawFd;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tokio::io::unix::AsyncFd;
+use tokio::io::Interest;
+use tokio::sync::{mpsc, Notify};
+use tokio::task::JoinHandle;
+
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static STOP: AtomicBool = AtomicBool::new(false);
+static STOP_NOTIFY: Notify = Notify::const_new();
+static TASK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+type NatKey = (SocketAddr, SocketAddr);
+
+pub fn start(fd: i32) -> Result<(), String> {
+    if fd < 0 {
+        return Err("invalid tun fd".into());
+    }
+    if ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        stop();
+        ACTIVE.store(true, Ordering::SeqCst);
+    }
+    STOP.store(false, Ordering::SeqCst);
+    set_nonblocking(fd).map_err(|e| e.to_string())?;
+    let handle = crate::runtime().spawn(async move {
+        if let Err(err) = run(fd).await {
+            tracing::error!("tun loop ended: {err}");
+        }
+        ACTIVE.store(false, Ordering::SeqCst);
+        protect::set_tun_active(false);
+    });
+    *TASK.lock() = Some(handle);
+    Ok(())
+}
+
+pub fn stop() {
+    STOP.store(true, Ordering::SeqCst);
+    STOP_NOTIFY.notify_waiters();
+    protect::set_tun_active(false);
+    if let Some(handle) = TASK.lock().take() {
+        handle.abort();
+    }
+    engine::mark_stopped();
+}
+
+fn set_nonblocking(fd: RawFd) -> io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+async fn run(fd: RawFd) -> io::Result<()> {
+    let (mut stack, mut tcp_listener, udp_socket) =
+        NetStack::with_buffer_size(1024, 256).map_err(|e| io::Error::other(e.to_string()))?;
+    let (udp_write, mut udp_read) = udp_socket.split();
+    let (udp_reply_tx, mut udp_reply_rx) = mpsc::channel::<(Vec<u8>, SocketAddr, SocketAddr)>(256);
+    let readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let (ingress_tx, mut ingress_rx) = mpsc::channel::<Vec<u8>>(256);
+    let (egress_tx, mut egress_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+
+    let egress_lwip = egress_tx.clone();
+    let reply_tx_lwip = udp_reply_tx.clone();
+    let readers_lwip = Arc::clone(&readers);
+    let lwip_task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                pkt = ingress_rx.recv() => {
+                    match pkt {
+                        Some(frame) => {
+                            if stack.send(frame).await.is_err() {
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                pkt = stack.next() => {
+                    match pkt {
+                        Some(Ok(frame)) => { let _ = egress_lwip.send(frame); }
+                        Some(Err(_)) | None => break,
+                    }
+                }
+                accepted = tcp_listener.next() => {
+                    match accepted {
+                        Some((mut stream, local, remote)) => {
+                            tokio::spawn(async move {
+                                dispatch_tcp(&mut stream, local, remote).await;
+                            });
+                        }
+                        None => break,
+                    }
+                }
+                udp = udp_read.next() => {
+                    match udp {
+                        Some((payload, src, dst)) => {
+                            let reply_tx = reply_tx_lwip.clone();
+                            let readers = Arc::clone(&readers_lwip);
+                            tokio::spawn(async move {
+                                dispatch_udp(payload, src, dst, reply_tx, readers).await;
+                            });
+                        }
+                        None => break,
+                    }
+                }
+                reply = udp_reply_rx.recv() => {
+                    match reply {
+                        Some((payload, src, dst)) => {
+                            let _ = udp_write.send_to(&payload, &src, &dst);
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+    });
+
+    let writer = tokio::spawn(async move {
+        while let Some(pkt) = egress_rx.recv().await {
+            let _ = unsafe { libc::write(fd, pkt.as_ptr() as *const libc::c_void, pkt.len()) };
+        }
+    });
+
+    let reader_egress = egress_tx.clone();
+    let reader = tokio::spawn(async move {
+        let stopped = STOP_NOTIFY.notified();
+        tokio::pin!(stopped);
+        let tun = match unsafe { AsyncFd::register_with_interest(fd, Interest::READABLE) } {
+            Ok(tun) => tun,
+            Err(err) => {
+                tracing::error!("tun poll failed: {err}");
+                return;
+            }
+        };
+        let mut buf = vec![0u8; 65535];
+        loop {
+            if STOP.load(Ordering::SeqCst) {
+                break;
+            }
+            let mut ready = tokio::select! {
+                _ = &mut stopped => break,
+                ready = tun.readable() => match ready {
+                    Ok(ready) => ready,
+                    Err(_) => break,
+                }
+            };
+            loop {
+                let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+                if n <= 0 {
+                    ready.clear_ready();
+                    break;
+                }
+                let packet = buf[..n as usize].to_vec();
+                if let Some(payload) = dns_query(&packet) {
+                    let egress = reader_egress.clone();
+                    tokio::spawn(async move {
+                        answer_dns(packet, payload, egress).await;
+                    });
+                    continue;
+                }
+                if ingress_tx.send(packet).await.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
+    let _ = reader.await;
+    drop(udp_reply_tx);
+    lwip_task.abort();
+    writer.abort();
+    Ok(())
+}
+
+async fn dispatch_tcp(stream: &mut lwip::TcpStream, local: SocketAddr, remote: SocketAddr) {
+    let Some(tunnel) = engine::tunnel() else {
+        return;
+    };
+    let metadata = Metadata {
+        network: Network::Tcp,
+        conn_type: ConnType::Inner,
+        src_ip: Some(remote.ip()),
+        src_port: remote.port(),
+        dst_ip: Some(local.ip()),
+        dst_port: local.port(),
+        ..Default::default()
+    };
+    let mut prefix = Vec::new();
+    meow_tunnel::tcp::handle_tcp_stream(tunnel.inner(), stream, metadata, &mut prefix).await;
+}
+
+async fn dispatch_udp(
+    payload: Vec<u8>,
+    src: SocketAddr,
+    dst: SocketAddr,
+    reply_tx: mpsc::Sender<(Vec<u8>, SocketAddr, SocketAddr)>,
+    readers: Arc<Mutex<HashMap<NatKey, Arc<UdpSession>>>>,
+) {
+    let Some(tunnel) = engine::tunnel() else {
+        return;
+    };
+    let inner = tunnel.inner();
+    let mut metadata = Metadata {
+        network: Network::Udp,
+        conn_type: ConnType::Inner,
+        src_ip: Some(src.ip()),
+        src_port: src.port(),
+        dst_ip: Some(dst.ip()),
+        dst_port: dst.port(),
+        ..Default::default()
+    };
+    if matches!(
+        inner.pre_handle_metadata(&mut metadata),
+        meow_tunnel::PreHandleVerdict::Drop
+    ) {
+        return;
+    }
+    inner.pre_resolve(&mut metadata).await;
+    let Some(resolved) = metadata.dst_ip else {
+        return;
+    };
+    let key = (src, SocketAddr::new(resolved, metadata.dst_port));
+    meow_tunnel::udp::handle_udp(inner, &payload, src, metadata).await;
+    let Some(session) = inner.nat_table.get(&key).map(|entry| Arc::clone(entry.value())) else {
+        return;
+    };
+    {
+        let mut map = readers.lock();
+        if map
+            .get(&key)
+            .is_some_and(|served| Arc::ptr_eq(served, &session))
+        {
+            return;
+        }
+        map.insert(key, Arc::clone(&session));
+    }
+    let readers_done = Arc::clone(&readers);
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 65535];
+        while let Ok((n, _)) = session.conn.read_packet(&mut buf).await {
+            session.touch();
+            if reply_tx
+                .send((buf[..n].to_vec(), dst, src))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        readers_done.lock().remove(&key);
+    });
+}
+
+fn dns_query(packet: &[u8]) -> Option<Vec<u8>> {
+    let (header_len, proto) = ip_header(packet)?;
+    if proto != 17 || packet.len() < header_len + 8 {
+        return None;
+    }
+    let dst_port = u16::from_be_bytes([packet[header_len + 2], packet[header_len + 3]]);
+    if dst_port != 53 {
+        return None;
+    }
+    Some(packet[header_len + 8..].to_vec())
+}
+
+async fn answer_dns(
+    request: Vec<u8>,
+    payload: Vec<u8>,
+    egress: mpsc::UnboundedSender<Vec<u8>>,
+) {
+    let Some(tunnel) = engine::tunnel() else {
+        return;
+    };
+    let Ok(answer) = DnsServer::handle_query(&payload, &tunnel.resolver()).await else {
+        return;
+    };
+    if let Some(reply) = udp_reply(&request, &answer) {
+        let _ = egress.send(reply);
+    }
+}
+
+fn ip_header(packet: &[u8]) -> Option<(usize, u8)> {
+    if packet.is_empty() {
+        return None;
+    }
+    match packet[0] >> 4 {
+        4 => {
+            if packet.len() < 20 {
+                return None;
+            }
+            let ihl = ((packet[0] & 0x0f) as usize) * 4;
+            if packet.len() < ihl {
+                return None;
+            }
+            Some((ihl, packet[9]))
+        }
+        6 => {
+            if packet.len() < 40 {
+                return None;
+            }
+            Some((40, packet[6]))
+        }
+        _ => None,
+    }
+}
+
+fn udp_reply(request: &[u8], payload: &[u8]) -> Option<Vec<u8>> {
+    let (header_len, proto) = ip_header(request)?;
+    if proto != 17 || request.len() < header_len + 8 {
+        return None;
+    }
+    let mut reply = Vec::with_capacity(header_len + 8 + payload.len());
+    reply.extend_from_slice(&request[..header_len + 8]);
+    reply.extend_from_slice(payload);
+    match request[0] >> 4 {
+        4 => {
+            reply[12..16].copy_from_slice(&request[16..20]);
+            reply[16..20].copy_from_slice(&request[12..16]);
+            let total = (header_len + 8 + payload.len()) as u16;
+            reply[2..4].copy_from_slice(&total.to_be_bytes());
+            reply[10] = 0;
+            reply[11] = 0;
+            let checksum = ipv4_checksum(&reply[..header_len]);
+            reply[10..12].copy_from_slice(&checksum.to_be_bytes());
+        }
+        6 => {
+            let mut src = [0u8; 16];
+            let mut dst = [0u8; 16];
+            src.copy_from_slice(&request[8..24]);
+            dst.copy_from_slice(&request[24..40]);
+            reply[8..24].copy_from_slice(&dst);
+            reply[24..40].copy_from_slice(&src);
+            let plen = (8 + payload.len()) as u16;
+            reply[4..6].copy_from_slice(&plen.to_be_bytes());
+        }
+        _ => return None,
+    }
+    let src_port = [reply[header_len], reply[header_len + 1]];
+    let dst_port = [reply[header_len + 2], reply[header_len + 3]];
+    reply[header_len..header_len + 2].copy_from_slice(&dst_port);
+    reply[header_len + 2..header_len + 4].copy_from_slice(&src_port);
+    let udp_len = (8 + payload.len()) as u16;
+    reply[header_len + 4..header_len + 6].copy_from_slice(&udp_len.to_be_bytes());
+    reply[header_len + 6] = 0;
+    reply[header_len + 7] = 0;
+    if request[0] >> 4 == 6 {
+        let checksum = udp6_checksum(&reply, header_len);
+        reply[header_len + 6..header_len + 8].copy_from_slice(&checksum.to_be_bytes());
+    }
+    Some(reply)
+}
+
+fn ipv4_checksum(header: &[u8]) -> u16 {
+    let mut sum = 0u32;
+    let mut i = 0;
+    while i + 1 < header.len() {
+        sum += u16::from_be_bytes([header[i], header[i + 1]]) as u32;
+        i += 2;
+    }
+    while sum > 0xffff {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+fn udp6_checksum(packet: &[u8], header_len: usize) -> u16 {
+    let udp = &packet[header_len..];
+    let mut sum = 0u32;
+    for chunk in packet[8..40].chunks(2) {
+        sum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+    }
+    sum += udp.len() as u32;
+    sum += 17;
+    let mut i = 0;
+    while i + 1 < udp.len() {
+        sum += u16::from_be_bytes([udp[i], udp[i + 1]]) as u32;
+        i += 2;
+    }
+    if i < udp.len() {
+        sum += (udp[i] as u32) << 8;
+    }
+    while sum > 0xffff {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    let out = !(sum as u16);
+    if out == 0 {
+        0xffff
+    } else {
+        out
+    }
+}

@@ -13,7 +13,7 @@ import { PromptAction } from "@kit.ArkUI";
 import { ProxyGroup } from "proxy_core/src/main/ets/models/Common";
 import { ConfigExtendedParams } from "proxy_core/src/main/ets/models/ClashConfig";
 import { EventHub, EventKey } from "../common/EventHub";
-import { AppConfig, AppState, ClashCore, getPackageInfo, normalizeDelayTestUrl } from "./AppState";
+import { AppConfig, AppState, ClashCore, getPackageInfo, normalizeClashCore, normalizeDelayTestUrl } from "./AppState";
 import  fs from  "@ohos.file.fs"
 import { sleep } from "./EntryAbility";
 import { ProxyItem } from "../common/datasources/ProxyData";
@@ -69,7 +69,8 @@ export class ClashViewModel {
     console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
     this.socketProxy.offlineTime.push(Date.now())
     try {
-      const result = await this.ChangeCore(ClashCore.mihomo)
+      const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
+      const result = await this.ChangeCore(recoverCore)
       if (result) {
         await this.restoreCoreAfterRestart('IPC恢复')
       }

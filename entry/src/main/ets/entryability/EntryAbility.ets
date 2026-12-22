@@ -3,7 +3,7 @@ import { hiAppEvent, hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import ClashViewModel from './ClashViewModel';
-import { AppConfig, AppState, ClashCore } from './AppState';
+import { AppConfig, AppState, ClashCore, normalizeClashCore } from './AppState';
 import { EventHub, EventKey } from '../common/EventHub';
 import { ClashConfig } from 'proxy_core';
 import { deviceInfo } from '@kit.BasicServicesKit';
@@ -460,12 +460,13 @@ export default class EntryAbility extends UIAbility {
   /** @description 初始化Clash核心 */
   private async ClashCoreInit() {
     const appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
-    if (appConfig && appConfig.clashCore !== ClashCore.mihomo) {
-      appConfig.clashCore = ClashCore.mihomo
+    const selectedCore = normalizeClashCore(appConfig?.clashCore)
+    if (appConfig && appConfig.clashCore !== selectedCore) {
+      appConfig.clashCore = selectedCore
       AppStorage.setOrCreate("appConfig", appConfig)
       cardManager.setAppConfig(appConfig)
     }
-    await ClashViewModel.ChangeCore(ClashCore.mihomo);
+    await ClashViewModel.ChangeCore(selectedCore);
     this.isChangeCore = true
     await ClashViewModel.initProfile();
     EventHub.on(EventKey.LoadClashConfig, (isPatch: boolean) => {
@@ -488,7 +489,8 @@ export default class EntryAbility extends UIAbility {
         });
         // let clashCore = AppStorage.get<AppConfig>("appConfig")?.clashCore;
         if (!this.isChangeCore) {
-          let result = await ClashViewModel.ChangeCore(ClashCore.mihomo);
+          const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
+          let result = await ClashViewModel.ChangeCore(recoverCore);
           if (result) {
             // 新进程 currentConfig 为空：无论 VPN 是否开启都要重新加载配置
             await ClashViewModel.restoreCoreAfterRestart('核心恢复');

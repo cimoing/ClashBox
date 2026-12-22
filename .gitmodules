@@ -4,3 +4,6 @@
 [submodule "xb_components"]
 	path = xb_components
 	url = https://gitee.com/xiaobai-studio/xb_components.git
+[submodule "proxy_core/meow/meow-rs"]
+	path = proxy_core/meow/meow-rs
+	url = https://github.com/meow-rs/meow-rs.git

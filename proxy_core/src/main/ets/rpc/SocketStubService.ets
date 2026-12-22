@@ -2,7 +2,7 @@ import { socket } from '@kit.NetworkKit';
 import { common } from '@kit.AbilityKit';
 import { CommonVpnService } from './CommonVpnService';
 import { FlClashVpnService } from './FlClashVpnService';
-import { startIpc } from 'libflclash.so';
+import { startIpc } from './NativeCore';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { writeFile } from '../fileUtils';
