@@ -252,6 +252,13 @@ pub fn validate_file(path: &str) -> String {
             return message;
         }
     };
+    let yaml = match crate::config::sanitize_dns_yaml(&yaml) {
+        Ok(text) => text,
+        Err(err) => {
+            crate::hilog::error(&format!("validate sanitize failed: {err}"));
+            return err;
+        }
+    };
     match runtime().block_on(meow_config::load_config_from_str(&yaml)) {
         Ok(_) => {
             crate::hilog::info("validate ok");
