@@ -119,9 +119,15 @@ async function geoContentError(filePath: string, fileName: string): Promise<stri
       }
     }
     return ''
+  } catch (e) {
+    return `文件校验失败：${caughtDescription(e as Error)}`
   } finally {
     if (handle) {
-      await fs.close(handle)
+      try {
+        await fs.close(handle)
+      } catch (e) {
+        console.warn(`[ClashLoad] GEO 文件句柄关闭失败 file=${filePath} err=${caughtDescription(e as Error)}`)
+      }
     }
   }
 }
@@ -1250,16 +1256,31 @@ export class ClashViewModel {
       const fileName = geoFileName(name)
       const sourcePath = `${resourceDir}/${fileName}`
       const destinationPath = `${home}/${fileName}`
-      const sourceSize = (await fs.stat(sourcePath)).size
+      let sourceSize = 0
+      try {
+        sourceSize = (await fs.stat(sourcePath)).size
+      } catch (e) {
+        throw new Error(`GEO 内置资源不可读 file=${fileName} err=${caughtDescription(e as Error)}`)
+      }
       // 保留用户更新过的有效 GEO 文件；缺失或内容损坏时用内置资源恢复，
       // 避免 16KB 错误页/单分片残留导致 meow-rs 解析 MMDB 时 panic。
-      if (await fs.access(destinationPath)) {
+      let destinationExists = false
+      try {
+        destinationExists = await fs.access(destinationPath)
+      } catch (e) {
+        console.warn(`[ClashLoad] GEO 检查现有文件失败 file=${fileName} err=${caughtDescription(e as Error)}`)
+      }
+      if (destinationExists) {
         const invalidReason = await geoContentError(destinationPath, fileName)
         if (invalidReason.length === 0) {
           console.info(`[ClashLoad] GEO 保留现有文件 file=${fileName} bundledBytes=${sourceSize}`)
           continue
         }
-        const destSize = (await fs.stat(destinationPath)).size
+        let destSize = -1
+        try {
+          destSize = (await fs.stat(destinationPath)).size
+        } catch (_) {
+        }
         console.warn(`[ClashLoad] GEO 现有文件损坏，使用内置资源恢复 file=${fileName} destBytes=${destSize} bundledBytes=${sourceSize} reason=${invalidReason}`)
         try {
           await fs.unlink(destinationPath)
@@ -1312,18 +1333,4 @@ function describeCaught(error: Error | string | null | undefined): string {
   const name = error.name ?? ""
   return `name=${name} message=${message.length === 0 ? "<empty>" : message} text=${String(error)}`
 }
-export async  function readFile(filePath: string): Promise<Uint8Array | null> {
-  if(!await fs.access(filePath))
-    return null;
-  const file = await fs.open(filePath)
-  try {
-    const stats = await fs.stat(filePath)
-    const buf = new ArrayBuffer(stats.size);
-    await fs.read(file.fd, buf, { offset: 0, length: stats.size });
-    return new Uint8Array(buf);
-  } finally {
-    await fs.close(file);
-  }
-}
-
 export default new ClashViewModel()

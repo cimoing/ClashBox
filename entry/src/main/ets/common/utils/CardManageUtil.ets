@@ -6,11 +6,11 @@ import { AppConfig } from '../../entryability/AppState';
 
 /** @description 切换代理参数 */
 class changeProxyParams {
-  profile: Profile;
+  profile: Profile | null;
   g: string;
   p: string;
 
-  constructor(profile: Profile, g: string, p: string) {
+  constructor(profile: Profile | null, g: string, p: string) {
     this.profile = profile;
     this.g = g;
     this.p = p;
@@ -31,16 +31,49 @@ class CardManager {
   private clashConfigKey: string = 'clashConfig'
   private proxyEnabledKey: string = 'proxyEnabled'
 
+  /** @description 安全读取偏好设置，避免卡片持久化异常影响主进程 */
+  private safeGet<T>(key: string, defaultValue: preferences.ValueType): T {
+    try {
+      return (this.store?.getSync(key, defaultValue) as T | undefined) ?? (defaultValue as T)
+    } catch (e) {
+      console.warn(`[CardManager] 读取 ${key} 失败 ${(e as Error).message}`)
+      return defaultValue as T
+    }
+  }
+
+  /** @description 安全写入偏好设置 */
+  private safePut(key: string, value: preferences.ValueType): void {
+    try {
+      this.store?.putSync(key, value)
+    } catch (e) {
+      console.warn(`[CardManager] 写入 ${key} 失败 ${(e as Error).message}`)
+    }
+  }
+
+  /** @description 安全落盘偏好设置 */
+  private safeFlush(): void {
+    try {
+      this.store?.flushSync()
+    } catch (e) {
+      console.warn(`[CardManager] 落盘失败 ${(e as Error).message}`)
+    }
+  }
+
   /** @description 初始化 */
   init(context: Context) {
     this.ctx = context
-    this.store = preferences.getPreferencesSync(this.ctx, { name: this.storeName })
+    try {
+      this.store = preferences.getPreferencesSync(this.ctx, { name: this.storeName })
+    } catch (e) {
+      console.warn(`[CardManager] 初始化持久化失败 ${(e as Error).message}`)
+      this.store = undefined
+    }
   }
 
   /** @description 获取卡片ID列表 */
   getCardIdList() {
     if (this.store) {
-      return this.store.getSync(this.formIdKey, []) as string []
+      return this.safeGet<string[]>(this.formIdKey, [])
     }
     return []
   }
@@ -51,8 +84,8 @@ class CardManager {
       const list = this.getCardIdList()
       if (!list.includes(formId)) {
         list.push(formId)
-        this.store.putSync(this.formIdKey, list)
-        this.store.flushSync()
+        this.safePut(this.formIdKey, list)
+        this.safeFlush()
       }
       // 注册时立即同步真实状态，避免新卡片使用默认的关闭/规则状态。
       this.pushCartProxyMode(this.getProxyEnabled())
@@ -66,21 +99,21 @@ class CardManager {
       const index = list.indexOf(formId)
       if (index > -1) {
         list.splice(index, 1)
-        this.store.putSync(this.formIdKey, list)
-        this.store.flushSync()
+        this.safePut(this.formIdKey, list)
+        this.safeFlush()
       }
     }
   }
 
   /** @description 获取最近一次已确认的代理状态，供卡片生命周期和异常回滚使用 */
   getProxyEnabled(): boolean {
-    return (this.store?.getSync(this.proxyEnabledKey, false) as boolean | undefined) ?? false
+    return this.safeGet<boolean>(this.proxyEnabledKey, false)
   }
 
   /** @description 推送代理状态到所有卡片，并持久化供冷启动恢复 */
   pushCartProxyMode(proxyEnabled: boolean, tips: string = '') {
-    this.store?.putSync(this.proxyEnabledKey, proxyEnabled)
-    this.store?.flushSync()
+    this.safePut(this.proxyEnabledKey, proxyEnabled)
+    this.safeFlush()
     // 后台冷启动时 AppStorage 可能尚未初始化，必须回退到持久化配置。
     const clashConfig = AppStorage.get<ClashConfig>('clashConfig') ?? this.getClashConfig()
     const mode = clashConfig?.mode ?? 'RULE'
@@ -180,7 +213,7 @@ class CardManager {
   /** @description 获取选中的代理节点信息 */
   getSelectedProxyNode() {
     if (this.store) {
-      return this.store.getSync(this.selectedProxyNodeKey, new changeProxyParams(null, '', '')) as changeProxyParams
+      return this.safeGet<changeProxyParams>(this.selectedProxyNodeKey, new changeProxyParams(null, '', ''))
     }
     return null
   }
@@ -189,10 +222,8 @@ class CardManager {
   setSelectedProxyNode(profile: Profile, g: string, p: string) {
     if (this.store) {
       const newInfo = new changeProxyParams(profile, g, p)
-      let proxyNodeInfo = this.getSelectedProxyNode()
-      proxyNodeInfo = newInfo
-      this.store.putSync(this.selectedProxyNodeKey, proxyNodeInfo)
-      this.store.flushSync()
+      this.safePut(this.selectedProxyNodeKey, newInfo)
+      this.safeFlush()
     }
   }
 
@@ -200,7 +231,7 @@ class CardManager {
   /** @description 获取App配置 */
   getAppConfig() {
     if (this.store) {
-      return this.store.getSync(this.appConfigKey, new AppConfig()) as AppConfig
+      return this.safeGet<AppConfig>(this.appConfigKey, new AppConfig())
     }
     return null
   }
@@ -210,15 +241,15 @@ class CardManager {
     if (this.store) {
       let newConfig = new AppConfig()
       newConfig = appConfig
-      this.store.putSync(this.appConfigKey, newConfig)
-      this.store.flushSync()
+      this.safePut(this.appConfigKey, newConfig)
+      this.safeFlush()
     }
   }
 
   /** @description 获取Clash配置 */
   getClashConfig() {
     if (this.store) {
-      return this.store.getSync(this.clashConfigKey, new ClashConfig()) as ClashConfig
+      return this.safeGet<ClashConfig>(this.clashConfigKey, new ClashConfig())
     }
     return null
   }
@@ -228,8 +259,8 @@ class CardManager {
     if (this.store) {
       let newConfig = new ClashConfig()
       newConfig = clashConfig
-      this.store.putSync(this.clashConfigKey, newConfig)
-      this.store.flushSync()
+      this.safePut(this.clashConfigKey, newConfig)
+      this.safeFlush()
       this.pushCartProxyModeChange(newConfig.mode ?? 'RULE')
     }
   }

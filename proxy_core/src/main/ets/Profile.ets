@@ -38,14 +38,44 @@ export function serializeProfileUpdate<T>(task: () => Promise<T>): Promise<T> {
   return result
 }
 
+/** 安全判断路径是否存在，避免权限/IO 异常直接派生崩溃。 */
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    return await fs.access(path, fs.AccessModeType.EXIST)
+  } catch (e) {
+    return false
+  }
+}
+
+/** 写入字节到指定文件，确保异常时关闭文件句柄。 */
+async function writeBytesToFile(path: string, bytes: Uint8Array): Promise<void> {
+  let file: fs.File | undefined
+  try {
+    file = await fs.open(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
+    let written = 0
+    while (written < bytes.byteLength) {
+      written += await fs.write(file.fd, bytes.buffer.slice(written, bytes.byteLength))
+    }
+  } catch (e) {
+    throw e as Error
+  } finally {
+    if (file) {
+      try {
+        await fs.close(file.fd)
+      } catch (_) {
+      }
+    }
+  }
+}
+
 /** 订阅临时目录：置于 home 下，UI 与 VPN 扩展进程共享；不依赖系统 tempDir 与新增模块导出。 */
 async function profileTempDir(context: Context | undefined): Promise<string> {
   const dir = await getHome(context) + "/tmp"
-  if (!await fs.access(dir, fs.AccessModeType.EXIST)) {
+  if (!await pathExists(dir)) {
     try {
       await fs.mkdir(dir)
     } catch (e) {
-      if (!await fs.access(dir, fs.AccessModeType.EXIST)) {
+      if (!await pathExists(dir)) {
         throw e as Error
       }
     }
@@ -103,7 +133,7 @@ export class Profile {
   }
   async check(): Promise<boolean> {
     let profilePath = await getProfilePath(this.context, this.id);
-    return await fs.access(profilePath, fs.AccessModeType.EXIST)
+    return await pathExists(profilePath)
   }
 
   async delete(): Promise<void> {
@@ -111,7 +141,11 @@ export class Profile {
     const profileDir = await getProfilesPath(this.context)
     const profilePath = await getProfilePath(this.context, this.id);
     // 删除配置文件
-    await fs.unlink(profilePath)
+    try {
+      await fs.unlink(profilePath)
+    } catch (e) {
+      console.warn(`[Profile] 删除配置文件失败 path=${profilePath} err=${(e as Error).message}`)
+    }
     // 尝试删除“当前配置的专属目录”（如果存在且为空）
     // getProfilesPath 返回的是 profiles/；子目录按 id 命名
     const idDir = `${profileDir}/${this.id}`
@@ -218,7 +252,7 @@ export class Profile {
         console.error(`[ClashLoad] UpdateConfig 第${attempt}次失败 name=${errName} message=${errMessage.length === 0 ? "<empty>" : errMessage} text=${String(error)}`)
 
         try {
-          if (await fs.access(tempYamlPath, fs.AccessModeType.EXIST)) {
+          if (await pathExists(tempYamlPath)) {
             await fs.unlink(tempYamlPath);
           }
         } catch (_) {}
@@ -250,7 +284,7 @@ export class Profile {
     try {
       const baseDir = this.context?.filesDir ?? this.context?.tempDir ?? ''
       const target = baseDir + '/int-ye1.pem'
-      if (baseDir !== '' && !await fs.access(target)) {
+      if (baseDir !== '' && !await pathExists(target)) {
         const raw = await this.context?.resourceManager.getRawFileContent('int-ye1.pem')
         if (raw && raw.length > 0) {
           const caFileHandle = await fs.open(target, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
@@ -288,9 +322,7 @@ export class Profile {
         throw new Error('响应内容格式异常')
       }
       const bytes = utf8e.encodeInto(content)
-      const file = await fs.open(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
-      await fs.write(file.fd, bytes.buffer)
-      await fs.close(file.fd)
+      await writeBytesToFile(filePath, bytes)
       // 提取响应头（原生 downloadConfig 返回 JSON，含 content-disposition / subscription-userinfo）
       const headers = (resp.header ?? {}) as Record<string, string | string[]>
       const first = (v: string | string[] | undefined): string => {
@@ -315,6 +347,9 @@ export class Profile {
       if (disposition) configInfo['content-disposition'] = disposition
       if (userinfo) configInfo['subscription-userinfo'] = userinfo
       return JSON.stringify(configInfo)
+    } catch (e) {
+      console.error(`[Profile] 下载订阅失败 url=${url} err=${(e as Error).message}`)
+      throw e as Error
     } finally {
       httpRequest.destroy()
     }
@@ -372,7 +407,12 @@ export class Profile {
       const deleteRulesJsonStr = JSON.stringify(plainDeleteRules);
 
       const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, scriptContent, this.name ?? '', this.fixTlsFingerprint, this.yamlOverride);
-      finalStr = await taskpool.execute(injectTask) as string;
+      try {
+        finalStr = await taskpool.execute(injectTask) as string;
+      } catch (e) {
+        console.error(`[Profile] save: DNS 注入任务失败 err=${(e as Error).message}`)
+        throw e as Error
+      }
     } else {
       console.warn(`[Profile] save: 内容不像 YAML，跳过 DNS 注入，直接交给内核校验`);
       finalStr = rawStr;
@@ -382,9 +422,7 @@ export class Profile {
     let bytes = utf8e.encodeInto(finalStr);
     const filePath = await getProfilePath(this.context, this.id);
     const tempPath = `${await profileTempDir(this.context)}/temp-${this.id}.config`;
-    const temp = await fs.open(tempPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-    await fs.write(temp.fd, bytes.buffer);
-    await fs.close(temp.fd);
+    await writeBytesToFile(tempPath, bytes);
 
     // 内核校验
     console.debug(`[Profile][VailTrace] before vailConfig t=${Date.now()} path=${tempPath}`);
@@ -401,9 +439,7 @@ export class Profile {
     }
 
     // 校验通过，写入正式文件
-    const file = await fs.open(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-    await fs.write(file.fd, bytes.buffer);
-    await fs.close(file.fd);
+    await writeBytesToFile(filePath, bytes);
     this.lastUpdateDate = new Date().getTime();
     return this;
   }
@@ -463,7 +499,7 @@ export class Profile {
   async getMatchTarget(): Promise<string> {
     try {
       const filePath = await getProfilePath(this.context!, this.id);
-      if (!await fs.access(filePath)) return 'DIRECT';
+      if (!await pathExists(filePath)) return 'DIRECT';
       const file = await fs.open(filePath, fs.OpenMode.READ_ONLY);
       const stat = await fs.stat(filePath);
       const buf = new ArrayBuffer(stat.size);
@@ -485,7 +521,7 @@ export class Profile {
    */
   async repairMissingRules(customRules: string[] = [], deleteRules: string[] = []): Promise<boolean> {
     const filePath = await getProfilePath(this.context, this.id);
-    if (!await fs.access(filePath)) {
+    if (!await pathExists(filePath)) {
       return false;
     }
 
@@ -599,7 +635,7 @@ export class Profile {
    */
   async forceRewriteRules(customRules: string[] = [], deleteRules: string[] = []): Promise<boolean> {
     const filePath = await getProfilePath(this.context, this.id);
-    if (!await fs.access(filePath)) {
+    if (!await pathExists(filePath)) {
       return false;
     }
     try {
@@ -638,7 +674,7 @@ export class Profile {
    */
   async ensureProvidersLazy(): Promise<boolean> {
     const filePath = await getProfilePath(this.context, this.id);
-    if (!await fs.access(filePath)) {
+    if (!await pathExists(filePath)) {
       return false;
     }
     try {
@@ -688,7 +724,7 @@ export class Profile {
     this.yamlOverride = yamlOverride;
     console.info(`[ScriptTest] Profile.reapplyScript 读取文件: ${filePath}`);
 
-    if (!await fs.access(filePath)) {
+    if (!await pathExists(filePath)) {
       console.warn(`[ScriptTest] 文件不存在，跳过: ${filePath}`);
       return false;
     }
@@ -767,7 +803,7 @@ export class Profile {
       const backupPath = await this.getScriptBackupPath();
 
       // 如果备份文件已经存在，说明之前已经备份过原始配置，直接返回不覆盖
-      if (await fs.access(backupPath)) {
+      if (await pathExists(backupPath)) {
         console.info(`[ScriptBackup] 备份文件已存在，保留原始纯净配置，不覆盖`);
         return;
       }
@@ -789,7 +825,7 @@ export class Profile {
     deleteRules: string[] = []
   ): Promise<boolean> {
     const backupPath = await this.getScriptBackupPath();
-    if (!await fs.access(backupPath)) {
+    if (!await pathExists(backupPath)) {
       console.warn(`[ScriptBackup] 没有找到备份文件，无法恢复: ${backupPath}`);
       return false;
     }
@@ -822,7 +858,7 @@ export class Profile {
   async cleanScriptBackup(): Promise<void> {
     try {
       const backupPath = await this.getScriptBackupPath();
-      if (await fs.access(backupPath)) {
+      if (await pathExists(backupPath)) {
         await fs.unlink(backupPath);
         console.debug(`[ScriptBackup] 正常更新时清理了旧的脚本备份`);
       }
@@ -839,7 +875,7 @@ export class Profile {
       console.debug(`Profile.cleanEmptyDir profileDir: ${profileDir}`);
 
       // 目录本身不存在就不处理
-      if (!(await fs.access(profileDir))) {
+      if (!(await pathExists(profileDir))) {
         return;
       }
       // 列目录内容（非递归），只要不为空就不删

@@ -132,10 +132,15 @@ export class AccessControlRdb {
         PRIMARY KEY (package_name, list_type)
       )
     `
-    this.rdbStore?.executeSql(sql)
-    // 添加索引以优化查询性能
-    this.rdbStore?.executeSql('CREATE INDEX IF NOT EXISTS idx_app_name ON access_control_apps(app_name)')
-    this.rdbStore?.executeSql('CREATE INDEX IF NOT EXISTS idx_package_name ON access_control_apps(package_name)')
+    try {
+      this.rdbStore?.executeSql(sql)
+      // 添加索引以优化查询性能
+      this.rdbStore?.executeSql('CREATE INDEX IF NOT EXISTS idx_app_name ON access_control_apps(app_name)')
+      this.rdbStore?.executeSql('CREATE INDEX IF NOT EXISTS idx_package_name ON access_control_apps(package_name)')
+    } catch (error) {
+      hilog.error(0x0000, TAG, `创建表结构失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    }
   }
 
   /**
@@ -163,10 +168,16 @@ export class AccessControlRdb {
       predicates.orderByDesc('create_time')
     }
 
-    const resultSet = await this.rdbStore!.query(predicates)
-    const apps = this.parseResultSetToUIList(resultSet)
-    resultSet.close()
-    return apps
+    let resultSet: relationalStore.ResultSet | undefined
+    try {
+      resultSet = await this.rdbStore!.query(predicates)
+      return this.parseResultSetToUIList(resultSet)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `getAppsByDomain 查询失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { resultSet?.close() } catch (_) {}
+    }
   }
 
   /**
@@ -186,10 +197,16 @@ export class AccessControlRdb {
       predicates.orderByDesc('create_time')
     }
 
-    const resultSet = await this.rdbStore!.query(predicates)
-    const apps = this.parseResultSetToUIList(resultSet)
-    resultSet.close()
-    return apps
+    let resultSet: relationalStore.ResultSet | undefined
+    try {
+      resultSet = await this.rdbStore!.query(predicates)
+      return this.parseResultSetToUIList(resultSet)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `getAllApps 查询失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { resultSet?.close() } catch (_) {}
+    }
   }
 
   /**
@@ -202,20 +219,26 @@ export class AccessControlRdb {
     // 按照默认顺序排序，保持一致性
     predicates.orderByAsc('list_type').orderByAsc('app_name')
 
-    const resultSet = await this.rdbStore!.query(predicates)
+    let resultSet: relationalStore.ResultSet | undefined
     const apps: AppInfoRdb[] = []
-
-    while (resultSet.goToNextRow()) {
-      apps.push({
-        package_name: resultSet.getString(resultSet.getColumnIndex('package_name')),
-        list_type: resultSet.getLong(resultSet.getColumnIndex('list_type')),
-        app_name: resultSet.getString(resultSet.getColumnIndex('app_name')),
-        icon_blob: resultSet.getBlob(resultSet.getColumnIndex('icon_blob')),
-        create_time: resultSet.getLong(resultSet.getColumnIndex('create_time'))
-      })
+    try {
+      resultSet = await this.rdbStore!.query(predicates)
+      while (resultSet.goToNextRow()) {
+        apps.push({
+          package_name: resultSet.getString(resultSet.getColumnIndex('package_name')),
+          list_type: resultSet.getLong(resultSet.getColumnIndex('list_type')),
+          app_name: resultSet.getString(resultSet.getColumnIndex('app_name')),
+          icon_blob: resultSet.getBlob(resultSet.getColumnIndex('icon_blob')),
+          create_time: resultSet.getLong(resultSet.getColumnIndex('create_time'))
+        })
+      }
+      return apps
+    } catch (error) {
+      hilog.error(0x0000, TAG, `查询应用列表失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { resultSet?.close() } catch (_) {}
     }
-    resultSet.close()
-    return apps
   }
 
   /**
@@ -269,9 +292,17 @@ export class AccessControlRdb {
       // 查询当前域内已选中的数量
       const countPredicates = new relationalStore.RdbPredicates('access_control_apps')
         .equalTo('list_type', newType)
-      const resultSet = await this.rdbStore!.query(countPredicates)
-      const currentCount = resultSet.rowCount
-      resultSet.close() // 记得关闭结果集
+      let resultSet: relationalStore.ResultSet | undefined
+      let currentCount = 0
+      try {
+        resultSet = await this.rdbStore!.query(countPredicates)
+        currentCount = resultSet.rowCount
+      } catch (error) {
+        hilog.error(0x0000, TAG, `toggleSelection 查询数量失败: ${JSON.stringify(error)}`)
+        throw error as Error
+      } finally {
+        try { resultSet?.close() } catch (_) {}
+      }
 
       if (currentCount >= maxLimit) {
         hilog.warn(0x0000, TAG, `toggleSelection: ${domain} 名单已满 (${currentCount}/${maxLimit})`)
@@ -297,7 +328,7 @@ export class AccessControlRdb {
     } catch (e) {
       this.rollBackTransaction()
       hilog.error(0x0000, TAG, `切换状态失败: ${JSON.stringify(e)}`)
-      throw e
+      throw e as Error
     }
   }
 
@@ -377,7 +408,12 @@ export class AccessControlRdb {
       .equalTo('package_name', package_name)
       .in('list_type', typesToDelete)
 
-    return await this.rdbStore!.delete(predicates)
+    try {
+      return await this.rdbStore!.delete(predicates)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `removeAppFromDomain 删除失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    }
   }
 
   /**
@@ -427,7 +463,12 @@ export class AccessControlRdb {
     this.ensureInitialized()
     const predicates = new relationalStore.RdbPredicates('access_control_apps')
       .equalTo('package_name', package_name)
-    return await this.rdbStore!.delete(predicates)
+    try {
+      return await this.rdbStore!.delete(predicates)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `deleteAppCompletely 删除失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    }
   }
 
   /**
@@ -554,10 +595,16 @@ export class AccessControlRdb {
       predicates.orderByDesc('create_time')
     }
 
-    const resultSet = await this.rdbStore!.query(predicates)
-    const apps = this.parseResultSetToUIList(resultSet)
-    resultSet.close()
-    return apps
+    let resultSet: relationalStore.ResultSet | undefined
+    try {
+      resultSet = await this.rdbStore!.query(predicates)
+      return this.parseResultSetToUIList(resultSet)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `searchApps 查询失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { resultSet?.close() } catch (_) {}
+    }
   }
 
   /**
@@ -619,7 +666,12 @@ export class AccessControlRdb {
       .in('list_type', typesToDelete)
 
     // 执行一次删除操作
-    return await this.rdbStore!.delete(predicates)
+    try {
+      return await this.rdbStore!.delete(predicates)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `batchRemoveFromDomain 删除失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    }
   }
 
   /**
@@ -646,67 +698,83 @@ export class AccessControlRdb {
     const targetType = (domain === 'WHITE')
       ? (isSelected ? ListType.WHITE_SELECTED : ListType.WHITE_UNSELECTED)
       : (isSelected ? ListType.BLACK_SELECTED : ListType.BLACK_UNSELECTED)
-    // --- 执行选中操作 (需要检查限额) ---
-    if (isSelected) {
-      const maxLimit = (domain === 'WHITE') ? 254 : 256
-      // 查询当前已选中的数量
-      const currentPred = new relationalStore.RdbPredicates('access_control_apps')
-        .equalTo('list_type', targetType)
-      const currentRs = await this.rdbStore!.query(currentPred)
-      const currentCount = currentRs.rowCount
-      currentRs.close()
-      // 计算剩余名额
-      const remainingSlots = maxLimit - currentCount
-      if (remainingSlots <= 0) {
-        return [] // 没有空位，返回空列表
+
+    let currentRs: relationalStore.ResultSet | undefined
+    let candidateRs: relationalStore.ResultSet | undefined
+    let targetRs: relationalStore.ResultSet | undefined
+    try {
+      // --- 执行选中操作 (需要检查限额) ---
+      if (isSelected) {
+        const maxLimit = (domain === 'WHITE') ? 254 : 256
+        // 查询当前已选中的数量
+        const currentPred = new relationalStore.RdbPredicates('access_control_apps')
+          .equalTo('list_type', targetType)
+        currentRs = await this.rdbStore!.query(currentPred)
+        const currentCount = currentRs.rowCount
+        try { currentRs.close() } catch (_) {}
+        currentRs = undefined
+        // 计算剩余名额
+        const remainingSlots = maxLimit - currentCount
+        if (remainingSlots <= 0) {
+          return [] // 没有空位，返回空列表
+        }
+        // 查询符合条件的应用并按优先级排序
+        const candidatePred = new relationalStore.RdbPredicates('access_control_apps')
+          .in('package_name', packageNames)
+          .in('list_type', currentTypes)
+        if (sortBy === 'name') {
+          candidatePred.orderByAsc('app_name')
+        } else {
+          candidatePred.orderByDesc('create_time')
+        }
+        candidateRs = await this.rdbStore!.query(candidatePred)
+        // 筛选并截取前 N 个包名
+        const actualPackages: string[] = []
+        while (candidateRs.goToNextRow()) {
+          if (actualPackages.length >= remainingSlots) break
+          const pkg = candidateRs.getString(candidateRs.getColumnIndex('package_name'))
+          actualPackages.push(pkg)
+        }
+        try { candidateRs.close() } catch (_) {}
+        candidateRs = undefined
+        // 执行更新
+        if (actualPackages.length > 0) {
+          const updatePred = new relationalStore.RdbPredicates('access_control_apps')
+            .in('package_name', actualPackages)
+            .in('list_type', currentTypes)
+          const valueBucket: relationalStore.ValuesBucket = { list_type: targetType }
+          await this.rdbStore!.update(valueBucket, updatePred)
+        }
+        return actualPackages // 返回实际被选中的包名
       }
-      // 查询符合条件的应用并按优先级排序
-      const candidatePred = new relationalStore.RdbPredicates('access_control_apps')
+      // --- 执行取消选中操作 (无限制，但需精确返回实际发生改变的) ---
+      // 为了确保返回准确，先查询哪些包名当前是“已选中”状态
+      const targetPred = new relationalStore.RdbPredicates('access_control_apps')
         .in('package_name', packageNames)
-        .in('list_type', currentTypes)
-      if (sortBy === 'name') {
-        candidatePred.orderByAsc('app_name')
-      } else {
-        candidatePred.orderByDesc('create_time')
+        .in('list_type', currentTypes) // currentTypes 在这里是 SELECTED 状态
+      targetRs = await this.rdbStore!.query(targetPred)
+      const actualToUnselect: string[] = []
+      while (targetRs.goToNextRow()) {
+        actualToUnselect.push(targetRs.getString(targetRs.getColumnIndex('package_name')))
       }
-      const candidateRs = await this.rdbStore!.query(candidatePred)
-      // 筛选并截取前 N 个包名
-      const actualPackages: string[] = []
-      while (candidateRs.goToNextRow()) {
-        if (actualPackages.length >= remainingSlots) break
-        const pkg = candidateRs.getString(candidateRs.getColumnIndex('package_name'))
-        actualPackages.push(pkg)
-      }
-      candidateRs.close()
-      // 执行更新
-      if (actualPackages.length > 0) {
+      try { targetRs.close() } catch (_) {}
+      targetRs = undefined
+      if (actualToUnselect.length > 0) {
         const updatePred = new relationalStore.RdbPredicates('access_control_apps')
-          .in('package_name', actualPackages)
+          .in('package_name', actualToUnselect)
           .in('list_type', currentTypes)
         const valueBucket: relationalStore.ValuesBucket = { list_type: targetType }
         await this.rdbStore!.update(valueBucket, updatePred)
       }
-      return actualPackages // 返回实际被选中的包名
+      return actualToUnselect // 返回实际被取消选中的包名
+    } catch (error) {
+      hilog.error(0x0000, TAG, `batchToggleSelection 失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { currentRs?.close() } catch (_) {}
+      try { candidateRs?.close() } catch (_) {}
+      try { targetRs?.close() } catch (_) {}
     }
-    // --- 执行取消选中操作 (无限制，但需精确返回实际发生改变的) ---
-    // 为了确保返回准确，先查询哪些包名当前是“已选中”状态
-    const targetPred = new relationalStore.RdbPredicates('access_control_apps')
-      .in('package_name', packageNames)
-      .in('list_type', currentTypes) // currentTypes 在这里是 SELECTED 状态
-    const targetRs = await this.rdbStore!.query(targetPred)
-    const actualToUnselect: string[] = []
-    while (targetRs.goToNextRow()) {
-      actualToUnselect.push(targetRs.getString(targetRs.getColumnIndex('package_name')))
-    }
-    targetRs.close()
-    if (actualToUnselect.length > 0) {
-      const updatePred = new relationalStore.RdbPredicates('access_control_apps')
-        .in('package_name', actualToUnselect)
-        .in('list_type', currentTypes)
-      const valueBucket: relationalStore.ValuesBucket = { list_type: targetType }
-      await this.rdbStore!.update(valueBucket, updatePred)
-    }
-    return actualToUnselect // 返回实际被取消选中的包名
   }
 
 
@@ -718,7 +786,12 @@ export class AccessControlRdb {
       icon_blob: info.icon_blob,
       create_time: info.create_time
     }
-    return await this.rdbStore!.insert('access_control_apps', valueBucket, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE)
+    try {
+      return await this.rdbStore!.insert('access_control_apps', valueBucket, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE)
+    } catch (error) {
+      hilog.error(0x0000, TAG, `insertOrReplaceApp 写入失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    }
   }
 
   /**
@@ -731,84 +804,112 @@ export class AccessControlRdb {
     // 查询该包名是否已存在
     const pred = new relationalStore.RdbPredicates(tableName)
     pred.equalTo('package_name', value.package_name)
-    const resultSet = await this.rdbStore.query(pred)
-    let rowCount = 0
+    let resultSet: relationalStore.ResultSet | undefined
+    try {
+      resultSet = await this.rdbStore.query(pred)
+      let rowCount = 0
 
-    if (resultSet.rowCount > 0) {
-      // 数据已存在 -> 执行部分更新
-      // 准备更新桶：只更新列表类型、名字、时间
-      const updateBucket: relationalStore.ValuesBucket = {
-        list_type: value.list_type,
-        app_name: value.app_name,
-        create_time: value.create_time
-      }
-      // 只有当导入的数据里有图标时，才更新图标字段
-      // 如果导入的 icon_blob 是空的，updateBucket 里就不包含 icon_blob
-      if (value.icon_blob && value.icon_blob.length > 0) {
-        updateBucket.icon_blob = value.icon_blob
-      }
+      if (resultSet.rowCount > 0) {
+        // 数据已存在 -> 执行部分更新
+        // 准备更新桶：只更新列表类型、名字、时间
+        const updateBucket: relationalStore.ValuesBucket = {
+          list_type: value.list_type,
+          app_name: value.app_name,
+          create_time: value.create_time
+        }
+        // 只有当导入的数据里有图标时，才更新图标字段
+        // 如果导入的 icon_blob 是空的，updateBucket 里就不包含 icon_blob
+        if (value.icon_blob && value.icon_blob.length > 0) {
+          updateBucket.icon_blob = value.icon_blob
+        }
 
-      rowCount = await this.rdbStore.update(updateBucket, pred)
-      hilog.debug(0x0000, TAG, `#saveOrMergeApp 更新已存在的应用: ${value.package_name}`)
-    } else {
-      // 数据不存在 -> 直接插入
-      const valueBucket: relationalStore.ValuesBucket = {
-        package_name: value.package_name,
-        list_type: value.list_type,
-        app_name: value.app_name,
-        icon_blob: value.icon_blob,
-        create_time: value.create_time
+        rowCount = await this.rdbStore.update(updateBucket, pred)
+        hilog.debug(0x0000, TAG, `#saveOrMergeApp 更新已存在的应用: ${value.package_name}`)
+      } else {
+        // 数据不存在 -> 直接插入
+        const valueBucket: relationalStore.ValuesBucket = {
+          package_name: value.package_name,
+          list_type: value.list_type,
+          app_name: value.app_name,
+          icon_blob: value.icon_blob,
+          create_time: value.create_time
+        }
+        rowCount = await this.rdbStore.insert(tableName, valueBucket)
+        hilog.debug(0x0000, TAG, `#saveOrMergeApp 插入新应用: ${value.package_name}`)
       }
-      rowCount = await this.rdbStore.insert(tableName, valueBucket)
-      hilog.debug(0x0000, TAG, `#saveOrMergeApp 插入新应用: ${value.package_name}`)
+      return rowCount
+    } catch (error) {
+      hilog.error(0x0000, TAG, `saveOrMergeApp 写入失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { resultSet?.close() } catch (_) {}
     }
-
-    // 记得关闭查询结果集
-    resultSet.close()
-    return rowCount
   }
 
   private async getAppsByPackageName(packageName: string): Promise<AppInfoRdb[]> {
     const predicates = new relationalStore.RdbPredicates('access_control_apps')
       .equalTo('package_name', packageName)
-    const resultSet = await this.rdbStore!.query(predicates)
+    let resultSet: relationalStore.ResultSet | undefined
     const apps: AppInfoRdb[] = []
-
-    while (resultSet.goToNextRow()) {
-      apps.push({
-        package_name: resultSet.getString(resultSet.getColumnIndex('package_name')),
-        list_type: resultSet.getLong(resultSet.getColumnIndex('list_type')),
-        app_name: resultSet.getString(resultSet.getColumnIndex('app_name')),
-        icon_blob: resultSet.getBlob(resultSet.getColumnIndex('icon_blob')),
-        create_time: resultSet.getLong(resultSet.getColumnIndex('create_time'))
-      })
+    try {
+      resultSet = await this.rdbStore!.query(predicates)
+      while (resultSet.goToNextRow()) {
+        apps.push({
+          package_name: resultSet.getString(resultSet.getColumnIndex('package_name')),
+          list_type: resultSet.getLong(resultSet.getColumnIndex('list_type')),
+          app_name: resultSet.getString(resultSet.getColumnIndex('app_name')),
+          icon_blob: resultSet.getBlob(resultSet.getColumnIndex('icon_blob')),
+          create_time: resultSet.getLong(resultSet.getColumnIndex('create_time'))
+        })
+      }
+      return apps
+    } catch (error) {
+      hilog.error(0x0000, TAG, `查询应用列表失败: ${JSON.stringify(error)}`)
+      throw error as Error
+    } finally {
+      try { resultSet?.close() } catch (_) {}
     }
-    resultSet.close()
-    return apps
   }
 
   private parseResultSetToUIList(resultSet: relationalStore.ResultSet): AppInfo[] {
     const apps: AppInfo[] = []
-    const typeIdx = resultSet.getColumnIndex('list_type')
+    try {
+      const typeIdx = resultSet.getColumnIndex('list_type')
 
-    while (resultSet.goToNextRow()) {
-      const listType = resultSet.getLong(typeIdx)
-      const isSelected = (listType === ListType.WHITE_SELECTED || listType === ListType.BLACK_SELECTED)
+      while (resultSet.goToNextRow()) {
+        const listType = resultSet.getLong(typeIdx)
+        const isSelected = (listType === ListType.WHITE_SELECTED || listType === ListType.BLACK_SELECTED)
 
-      apps.push({
-        name: resultSet.getString(resultSet.getColumnIndex('app_name')),
-        package_name: resultSet.getString(resultSet.getColumnIndex('package_name')),
-        time: resultSet.getLong(resultSet.getColumnIndex('create_time')),
-        iconUintArr: resultSet.getBlob(resultSet.getColumnIndex('icon_blob')),
-        isSelected: isSelected
-      })
+        apps.push({
+          name: resultSet.getString(resultSet.getColumnIndex('app_name')),
+          package_name: resultSet.getString(resultSet.getColumnIndex('package_name')),
+          time: resultSet.getLong(resultSet.getColumnIndex('create_time')),
+          iconUintArr: resultSet.getBlob(resultSet.getColumnIndex('icon_blob')),
+          isSelected: isSelected
+        })
+      }
+      return apps
+    } catch (error) {
+      hilog.error(0x0000, TAG, `parseResultSetToUIList 解析失败: ${JSON.stringify(error)}`)
+      throw error as Error
     }
-    return apps
   }
 
-  private beginTransaction(): void { this.rdbStore?.beginTransaction() }
-  private commitTransaction(): void { this.rdbStore?.commit() }
-  private rollBackTransaction(): void { this.rdbStore?.rollBack() }
+  private beginTransaction(): void {
+    try { this.rdbStore?.beginTransaction() } catch (error) {
+      hilog.error(0x0000, TAG, `beginTransaction 失败: ${JSON.stringify(error)}`)
+    }
+  }
+  private commitTransaction(): void {
+    try { this.rdbStore?.commit() } catch (error) {
+      hilog.error(0x0000, TAG, `commitTransaction 失败: ${JSON.stringify(error)}`)
+    }
+  }
+  private rollBackTransaction(): void {
+    try { this.rdbStore?.rollBack() } catch (error) {
+      hilog.error(0x0000, TAG, `rollBackTransaction 失败: ${JSON.stringify(error)}`)
+    }
+  }
   private ensureInitialized(): void {
     if (!this.rdbStore) throw new Error('RdbStore 未初始化')
   }
@@ -818,8 +919,13 @@ export class AccessControlRdb {
    */
   async close(): Promise<void> {
     if (this.rdbStore) {
-      await this.rdbStore.close()
-      this.rdbStore = null
+      try {
+        await this.rdbStore.close()
+      } catch (error) {
+        hilog.error(0x0000, TAG, `close 失败: ${JSON.stringify(error)}`)
+      } finally {
+        this.rdbStore = null
+      }
     }
   }
 
