@@ -1,6 +1,7 @@
 // 对通过媒体查询监听断点的功能的简单封装
 import { mediaquery } from '@kit.ArkUI'
 import { hilog } from '@kit.PerformanceAnalysisKit'
+import { AppContext } from '../utils/AppContext'
 
 export type BreakpointType = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 
@@ -49,7 +50,12 @@ export class BreakpointSystem {
       } else {
         condition = `(${breakpoint.size}vp<=width<${this.breakpoints[index + 1].size}vp)`
       }
-      breakpoint.mediaQueryListener = mediaquery.matchMediaSync(condition)
+      const uiContext = AppContext.tryGetUIContext()
+      if (!uiContext) {
+        hilog.warn(0x1000, 'breakpointsystem', `UIContext 未就绪，跳过媒体查询: ${condition}`)
+        return
+      }
+      breakpoint.mediaQueryListener = uiContext.getMediaQuery().matchMediaSync(condition)
       if (breakpoint.mediaQueryListener.matches) {
         hilog.info(0x1000, 'breakpointsystem', `#媒体查询#初始断点改变#${condition}#current Breakpoint.name: [${breakpoint.name}]`)
         this.updateAllState(breakpoint.name)

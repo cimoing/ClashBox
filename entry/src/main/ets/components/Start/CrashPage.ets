@@ -5,10 +5,9 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit'
 import { uniformTypeDescriptor as utd } from '@kit.ArkData'
 import { fileIo as fs, fileUri } from '@kit.CoreFileKit'
-import { promptAction } from '@kit.ArkUI'
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { UIConfig } from '../../entryability/AppState';
-import { context } from '../Common/Common';
+import { AppContext } from '../../common/utils/AppContext';
 import { Xb_HandleMail } from 'xb_components/src/main/ets/utils/JumpTo';
 import {
   crashExceptionMessage,
@@ -25,7 +24,7 @@ export struct CrashPage {
   eventInfoList: Array<hiAppEvent.AppEventInfo> = this.eventGroup?.appEventInfos ?? []
   /* 是否开启 `Index` 页面的前景模糊 */
   @Consume('isEnableIndexForegroundBlur') isEnableIndexForegroundBlur: boolean
-  windowClass = window.getLastWindow(context)
+  windowClass = window.getLastWindow(AppContext.get())
   @State topSafeHeight: number = 0;
   @State bottomSafeHeight: number = 0;
 
@@ -264,8 +263,9 @@ function listItemStyles() {
 function shareLog(content: string) {
   try {
     // 详细崩溃日志可能超过分享 IPC 上限，改为写文件后按 URI 分享
-    const filePath = context.filesDir + '/crash/share_crash_log.txt'
-    const crashDir = context.filesDir + '/crash'
+    const appContext = AppContext.get()
+    const filePath = appContext.filesDir + '/crash/share_crash_log.txt'
+    const crashDir = appContext.filesDir + '/crash'
     if (!fs.accessSync(crashDir, fs.AccessModeType.EXIST)) {
       fs.mkdirSync(crashDir)
     }
@@ -281,7 +281,7 @@ function shareLog(content: string) {
       description: '崩溃日志'
     })
     const shareController = new systemShare.ShareController(shareData)
-    shareController.show(context, {
+    shareController.show(appContext, {
       anchor: 'shareLog',
       previewMode: systemShare.SharePreviewMode.DETAIL,
       selectionMode: systemShare.SelectionMode.SINGLE,
@@ -289,6 +289,6 @@ function shareLog(content: string) {
     shareController.on('dismiss', () => {
     })
   } catch {
-    promptAction.showToast({ message: '当前设备不支持分享' })
+    AppContext.tryGetUIContext()?.getPromptAction().showToast({ message: '当前设备不支持分享' })
   }
 }

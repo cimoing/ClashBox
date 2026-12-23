@@ -28,6 +28,7 @@ import { audio } from '@kit.AudioKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { resourceManager } from '@kit.LocalizationKit'
+import { AppContext } from './AppContext'
 
 
 const componentName: string = 'SoundPoolUtil'
@@ -81,7 +82,12 @@ class SoundManager {
       }
     )
     // 获取音频文件的资源描述符
-    await getContext().resourceManager.getRawFd(audioFileName)
+    const appContext = AppContext.tryGet()
+    if (!appContext) {
+      hilog.error(0x61A2, componentName, `ERROR:#resourceManager.getRawFd('${audioFileName}')#AppContext 尚未初始化`)
+      return
+    }
+    await appContext.resourceManager.getRawFd(audioFileName)
       .then((fileDescriptor: resourceManager.RawFileDescriptor) => {
         rawFileDescriptor = fileDescriptor
       })

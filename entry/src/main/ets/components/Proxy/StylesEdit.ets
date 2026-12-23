@@ -143,7 +143,7 @@ export struct StylesEdit {
               .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
               // 点击后改变ProxyGroupItemSelected状态为 多列
               .onClick(() => {
-                animateTo({ duration: this.uiConfig.animationSpeed }, () => {
+                this.getUIContext().animateTo({ duration: this.uiConfig.animationSpeed }, () => {
                   this.appConfig.proxyCardSize = n["v"]
                 })
               })

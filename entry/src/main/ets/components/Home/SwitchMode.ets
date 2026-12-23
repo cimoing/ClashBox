@@ -8,6 +8,7 @@ import { customAnimationUtil } from '../../common/utils/Animation';
 import { HomeCardFontSize, HomeCardPadding, HomeCardSwitchModeBorderRadius } from '../../common/breakpoint/BreakPoint';
 import { font_primary } from '../Common/Common';
 import { cardManager } from '../../common/utils/CardManageUtil';
+import { AppContext } from '../../common/utils/AppContext';
 
 @Component
 struct SwitchMode {
@@ -65,7 +66,7 @@ struct SwitchMode {
               .onClick(() => {
                 //在home页编辑卡片状态时，无法操作，点击回调写在if判定里
                 if (this.isShowHomeEdit === false) {
-                  animateTo({
+                  this.getUIContext().animateTo({
                     duration: this.uiConfig.animationSpeed,
                     iterations: 1,
                     playMode: PlayMode.Normal,
@@ -104,7 +105,7 @@ export default SwitchMode
 @Extend(Button)
 function ButtonStyle() {
   .width('100%')
-  .height(vp2px(32.67))
+  .height(AppContext.tryGetUIContext()?.vp2px(32.67) ?? 32.67)
   .fontWeight(FontWeight.Bold)
   .stateEffect(false)
 }

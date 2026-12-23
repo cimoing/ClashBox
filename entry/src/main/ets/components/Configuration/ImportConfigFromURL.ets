@@ -8,7 +8,6 @@ import {
   NewConfigData,
 } from "../../common/entity/Constants"
 import { BindSheetTitleCustomBuilder, BindSheetTitleCustomBuilderMenu,
-  context,
   CustomDownloadingDialog } from "../Common/Common"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { ConfigInfo } from "./ConfigInfo"
@@ -32,7 +31,9 @@ export function ImportConfigFromURLBuilder(name: string, param: Object){
 }
 
 const componentName: string = 'ImportConfigFromURL'
-const mainTitle: string = getResourceString($r('app.string.add_config'), context)
+function getMainTitle(): string {
+  return getResourceString($r('app.string.add_config'))
+}
 
 @Component
 export struct ImportConfigFromURL {
@@ -74,7 +75,7 @@ export struct ImportConfigFromURL {
         needSetHeight: true,
         isSubPage: this.configData.isNewConfig,
         titlePaddingLeft: BIND_SHEET_DRAG_BAR_HEIGHT / 2,
-        mainTitle: this.configData.isNewConfig ? mainTitle : getResourceString($r('app.string.edit_config'), this),
+        mainTitle: this.configData.isNewConfig ? getMainTitle() : getResourceString($r('app.string.edit_config'), this),
         subTitle: this.configData.isNewConfig ? this.subTitle : '',
         mainTitleFontWeight: BIND_SHEET_MAIN_FONT_WEIGHT,
         mainTitleFontSize: BIND_SHEET_MAIN_FONTSIZE,

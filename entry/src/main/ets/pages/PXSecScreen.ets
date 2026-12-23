@@ -74,7 +74,7 @@ export struct PXSecScreen{
       .height('100%')
       .indicator(this.indicatorController)
       .onAnimationStart((index: number,targetIndex: number,extraInfo: SwiperAnimationEvent) => {
-        animateTo({
+        this.getUIContext().animateTo({
           duration: this.uiConfig.animationSpeed,
           iterations: 1,
           playMode: PlayMode.Normal,
@@ -124,7 +124,7 @@ export struct PXSecScreen{
           type: ShadowType.BLUR
         })
         .onClick(() => {
-          animateTo({
+          this.getUIContext().animateTo({
             duration: this.uiConfig.animationSpeed,
             iterations: 1,
             playMode: PlayMode.Normal,
@@ -297,7 +297,7 @@ export struct PXSecScreen{
           }
           .scale(this.tabsSelect.swiperPage == n.swiperPage ?{x: this.tabsIconScale,y: this.tabsIconScale }:{x:1,y:1})
           .onTouch((event:TouchEvent)=>{
-            animateTo({
+            this.getUIContext().animateTo({
               duration: this.uiConfig.animationSpeed,
               iterations: 1,
               playMode: PlayMode.Normal,

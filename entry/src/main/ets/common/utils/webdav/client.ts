@@ -405,7 +405,7 @@ export class WebDavClient {
             });
           }
         }
-        const responseData = expectBinary ? binaryBuffer : util.TextDecoder.create('utf-8').decodeWithStream(buffer);
+        const responseData = expectBinary ? binaryBuffer : util.TextDecoder.create('utf-8').decodeToString(buffer);
         return {
           statusCode,
           headers: responseHeaders,

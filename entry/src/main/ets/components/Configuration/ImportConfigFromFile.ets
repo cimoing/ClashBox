@@ -12,7 +12,6 @@ import {
   NewConfigData
 } from "../../common/entity/Constants"
 import { BindSheetTitleCustomBuilder, BindSheetTitleCustomBuilderMenu,
-  context,
   CustomConfirmDialog } from "../Common/Common"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { picker } from "@kit.CoreFileKit"
@@ -32,8 +31,13 @@ export function ImportConfigFromFileBuilder(name: string, param: Object){
 }
 
 const componentName: string = 'ImportConfigFromFile'
-const mainTitle: string = getResourceString($r('app.string.add_config'), context)
-const subTitle: string = getResourceString($r('app.string.import_from_file'), context)
+function getMainTitle(): string {
+  return getResourceString($r('app.string.add_config'))
+}
+
+function getSubTitle(): string {
+  return getResourceString($r('app.string.import_from_file'))
+}
 
 @Component
 export struct ImportConfigFromFile {
@@ -116,8 +120,8 @@ export struct ImportConfigFromFile {
       pageInfos: this.configAddPageInfos,
       isSubPage: this.configData.isNewConfig,
       titlePaddingLeft: BIND_SHEET_DRAG_BAR_HEIGHT / 2,
-      mainTitle: this.configData.isNewConfig ? mainTitle : getResourceString($r('app.string.edit_config'), this),
-      subTitle: this.configData.isNewConfig ? subTitle : '',
+      mainTitle: this.configData.isNewConfig ? getMainTitle() : getResourceString($r('app.string.edit_config'), this),
+      subTitle: this.configData.isNewConfig ? getSubTitle() : '',
       mainTitleFontWeight: BIND_SHEET_MAIN_FONT_WEIGHT,
       mainTitleFontSize: BIND_SHEET_MAIN_FONTSIZE,
       subTitleFontSize: BIND_SHEET_SUB_FONTSIZE,

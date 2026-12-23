@@ -18,6 +18,7 @@ import { BundleInfo, PROXY_STARTED_DURATION_INIT_VALUE } from '../common/entity/
 import { commonEventManager } from '@kit.BasicServicesKit';
 import { Timer } from '../common/utils/HHmmssTimer';
 import { number2Time } from '../common/utils/TimeConvertUtil';
+import { AppContext } from '../common/utils/AppContext';
 import { customVibrator } from '../common/utils/VibratorUtil';
 import { StatusBarConfig, StatusBarIconResource,
   SmartAvoidance,
@@ -85,6 +86,7 @@ export default class EntryAbility extends UIAbility {
     this.want = want
     // 优先级最高-初始化内核；先挂上 context，供 ChangeCore 就绪检测使用
     ClashViewModel.context = this.context
+    AppContext.setAbilityContext(this.context)
     await ClashViewModel.ChangeCore(undefined, false)
     // 卡片Id持久化管理 并 监听卡片事件
     cardManager.init(this.context)
@@ -239,6 +241,7 @@ export default class EntryAbility extends UIAbility {
         const data = await windowStage.getMainWindow()
         // 确保UI上下文被赋值
         this.uiContext = data.getUIContext()
+        AppContext.setUIContext(this.uiContext)
         // 设置窗口背景色为透明
         try {
           data.setWindowBackgroundColor('#00000000');

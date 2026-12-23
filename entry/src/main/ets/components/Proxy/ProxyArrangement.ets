@@ -62,7 +62,7 @@ struct ProxyArrangement {
         .clickEffect(this.isContentShow?customAnimationUtil.isClickEffect(this.uiConfig):null)
         .transition(customAnimationUtil.isScaleTranFast(index, this.uiConfig))
         .onClick(() => {
-          animateTo({
+          this.getUIContext().animateTo({
             duration: this.uiConfig.animationSpeed,
             onFinish: () => {
             }

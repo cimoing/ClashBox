@@ -1274,7 +1274,7 @@ struct Index {
   onPageShow(): void {
     hilog.info(0xFF00, "TimertestTag", "#onPageShow")
     hilog.info(0xFF00, "PoptestTag", "startPop: %{public}d", this.uiConfig.ShowStartPop)
-    hilog.info(0x0000, 'WindowLog #Index', '窗口顶部避让高度：%{public}d', px2vp(this.topRectHeight))
+    hilog.info(0x0000, 'WindowLog #Index', '窗口顶部避让高度：%{public}d', this.getUIContext().px2vp(this.topRectHeight))
     if (this.proxyEnabled) {
       this.theRestoreTime = new Date().getTime()
       hilog.info(0xFF00, "TimertestTag", "恢复的时刻： %{public}d", this.theRestoreTime)

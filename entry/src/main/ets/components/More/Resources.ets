@@ -552,7 +552,7 @@ struct Sort {
         this.handleDrop(1, insertIndex)
       })
       .onItemDragMove((event: ItemDragInfo, itemIndex: number, insertIndex: number) => {
-        animateTo({
+        this.getUIContext().animateTo({
           duration: 300,
           curve: Curve.EaseInOut
         }, () => {
@@ -594,7 +594,7 @@ struct Sort {
         this.handleDrop(2, insertIndex)
       })
       .onItemDragMove((event: ItemDragInfo, itemIndex: number, insertIndex: number) => {
-        animateTo({
+        this.getUIContext().animateTo({
           duration: 300,
           curve: Curve.Smooth
         }, () => {

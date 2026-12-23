@@ -1,5 +1,16 @@
 
 
+import { AppContext } from './AppContext'
+
+/** 读取本地化字符串，避免已废弃的全局 getContext() 与 getStringSync(Resource)。 */
+function localizedString(resource: Resource, fallback: string): string {
+  try {
+    return AppContext.get().resourceManager.getStringSync(resource.id) || fallback
+  } catch (_) {
+    return fallback
+  }
+}
+
 function toTimestamp(dateString: string): number {
   const timestampMs = new Date(dateString.split("Z")[0].slice(0, -3) + "Z").getTime();
 
@@ -17,26 +28,26 @@ export function convertTime(timeStamp: number | string): string {
     timeStamp = toTimestamp(timeStamp)
  if(timeStamp <= 0) {
    // 如果时间戳小于等于0
-   return `${getContext().resourceManager.getStringSync($r('app.string.now'))}`
+   return localizedString($r('app.string.now'), '刚刚')
  } else {
    const currentTimeStamp = new Date().getTime()
    // 将时间戳转化为秒
    const timeDifference = (currentTimeStamp - timeStamp) / 1000
 
    if (timeDifference < 60) {
-     return `${getContext().resourceManager.getStringSync($r('app.string.now'))}`
+     return localizedString($r('app.string.now'), '刚刚')
    } else if (timeDifference < 3600) {
-     return `${Math.floor(timeDifference / 60)}${getContext().resourceManager.getStringSync($r('app.string.minutes_ago'))}`
+     return `${Math.floor(timeDifference / 60)}${localizedString($r('app.string.minutes_ago'), '分钟前')}`
    } else if (timeDifference < 86400) {
-     return `${Math.floor(timeDifference / 3600)}${getContext().resourceManager.getStringSync($r('app.string.hours_ago'))}`
+     return `${Math.floor(timeDifference / 3600)}${localizedString($r('app.string.hours_ago'), '小时前')}`
    } else if (timeDifference < 604800) {
-     return `${Math.floor(timeDifference / 86400)}${getContext().resourceManager.getStringSync($r('app.string.days_ago'))}`
+     return `${Math.floor(timeDifference / 86400)}${localizedString($r('app.string.days_ago'), '天前')}`
    } else if (timeDifference < 2592000) {
-     return `${Math.floor(timeDifference / 604800)}${getContext().resourceManager.getStringSync($r('app.string.weeks_ago'))}`
+     return `${Math.floor(timeDifference / 604800)}${localizedString($r('app.string.weeks_ago'), '周前')}`
    }  else if (timeDifference < 31536000) {
-     return `${Math.floor(timeDifference / 2592000)}${getContext().resourceManager.getStringSync($r('app.string.months_ago'))}`
+     return `${Math.floor(timeDifference / 2592000)}${localizedString($r('app.string.months_ago'), '个月前')}`
    }else {
-     return `${Math.floor(timeDifference / 3153600)}${getContext().resourceManager.getStringSync($r('app.string.years_ago'))}`
+     return `${Math.floor(timeDifference / 3153600)}${localizedString($r('app.string.years_ago'), '年前')}`
    }
  }
 }

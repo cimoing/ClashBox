@@ -13,7 +13,9 @@
  * limitations under the License.
  */
 
-export function getResourceString(resource: Resource | string , __this: object): string {
+import { AppContext } from './AppContext'
+
+export function getResourceString(resource: Resource | string , __this?: object): string {
   if(!resource)
     return ""
   if(typeof resource == "string")
@@ -21,6 +23,9 @@ export function getResourceString(resource: Resource | string , __this: object):
   if (!resource.id) {
     return ""
   }
-  let resourceString = getContext(__this).resourceManager.getStringSync(resource.id);
-  return resourceString;
+  try {
+    return AppContext.get().resourceManager.getStringSync(resource.id)
+  } catch (_) {
+    return ""
+  }
 }

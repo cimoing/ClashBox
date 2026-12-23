@@ -2,7 +2,6 @@ import { UIConfig } from "../../entryability/AppState"
 import { common } from "@kit.AbilityKit"
 import { webview } from "@kit.ArkWeb"
 import { BusinessError } from "@kit.BasicServicesKit"
-import { context } from "../Common/Common"
 
 
 @Component

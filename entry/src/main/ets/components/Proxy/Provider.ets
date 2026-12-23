@@ -99,7 +99,7 @@ export struct ProviderPage {
     .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
     .onClick(() => {
       this.isON.toggleAnim = true
-      animateTo({
+      this.getUIContext().animateTo({
         duration: this.uiConfig.animationSpeed,
         curve: Curve.Friction,
         iterations: 1, // 设置-1表示动画无限循环
@@ -231,7 +231,7 @@ export struct ProviderPage {
                             }).catch((error: Error) => {
                               this.isLoading = -1
                             })
-                            animateTo({
+                            this.getUIContext().animateTo({
                               //  duration: this.isON.toggleAnim ?0:this.uiConfig.animationSpeed,
                               duration: this.uiConfig.animationSpeed,
                               curve: Curve.Friction,
@@ -345,7 +345,7 @@ export struct ProviderPage {
                               this.isLoading = -1
                             })
                             // 建议使用this.getUIContext()?.animateTo()
-                            animateTo({
+                            this.getUIContext().animateTo({
                               // duration: this.isON.toggleAnim ?0:this.uiConfig.animationSpeed,
                               duration: this.uiConfig.animationSpeed,
                               curve: Curve.Friction,

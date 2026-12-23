@@ -2,7 +2,7 @@ import { LengthMetrics, window } from "@kit.ArkUI";
 import { FunctionInfo } from "../../common/entity/PageArgumentEntity";
 import { customAnimationUtil } from "../../common/utils/Animation";
 import { UIConfig } from "../../entryability/AppState";
-import { ButtonBuilder, context, font_primary, icon_primary } from "./Common";
+import { ButtonBuilder, font_primary, icon_primary } from "./Common";
 import { BusinessError } from "@kit.BasicServicesKit";
 import { calculateFontSizeLinear } from "../../common/utils/CalculateFontSizeUtil";
 import { common } from "@kit.AbilityKit";

@@ -13,15 +13,12 @@ import { customAnimationUtil, isON } from "../../common/utils/Animation"
 import { getResourceString } from "../../common/utils/ResourceStringUtil"
 import { KeyValueData } from "../More/Overwrite/EditArrayConfig"
 import { Provider } from "proxy_core"
-import { common } from "@kit.AbilityKit"
 import { convertToSwitchNub1 } from "../../common/utils/DataUnitConvertUtils"
 import { Xb_ColorUtils, Xb_ImageUtils } from "xb_components"
 import { Core } from "@ohos/hypium"
 import { image } from "@kit.ImageKit"
 import { photoAccessHelper } from "@kit.MediaLibraryKit"
 import { fileIo as fs } from "@kit.CoreFileKit"
-
-export const context = getContext() as common.UIAbilityContext
 // 一级图标色，黑色
 export const icon_primary: ResourceColor = $r('sys.color.icon_primary')
 // 二级图标色
@@ -420,7 +417,7 @@ export struct DisclaimerCustomDialog {
 
   build() {
     Flex({direction: FlexDirection.Column}) {
-      Text(this.isDisclaimer ? $r('app.string.new_version') : `${getResourceString($r('app.string.new_version'), context)} ${this.version}`)
+      Text(this.isDisclaimer ? $r('app.string.new_version') : `${getResourceString($r('app.string.new_version'), this)} ${this.version}`)
         .fontSize(20)
         .margin({ top: 15, bottom: 15 })
       List() {
