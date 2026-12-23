@@ -9,11 +9,12 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static HOME: Mutex<String> = Mutex::new(String::new());
 static STATE: Mutex<EngineState> = Mutex::new(EngineState::new());
+static RECLAIM_GUARD: OnceLock<meow_app::memory_reclaim::ScavengerGuard> = OnceLock::new();
 
 struct EngineState {
     tunnel: Option<Tunnel>,
@@ -276,6 +277,10 @@ pub fn validate_file(path: &str) -> String {
 }
 
 async fn apply_yaml(yaml: &str) -> Result<(), String> {
+    // GEOIP / GEOSITE / ASN rules resolve their databases from home. Normalise
+    // legacy filenames on every load, not just at init, so a file restored or
+    // downloaded after startup is still found by the rule parser.
+    prepare_geodata(&PathBuf::from(home()));
     let prepared = crate::config::prepare_runtime_yaml(yaml)?;
     crate::hilog::info(&format!("apply yaml bytes={}", prepared.len()));
     let config = meow_config::load_config_from_str(&prepared)
@@ -315,6 +320,15 @@ async fn apply_yaml(yaml: &str) -> Result<(), String> {
         config.dialer_registry,
     );
     tunnel.spawn_background_tasks();
+    if RECLAIM_GUARD.get().is_none() {
+        let guard = crate::reclaimer().spawn_scavenger(
+            Arc::downgrade(tunnel.statistics()),
+            meow_app::memory_reclaim::ScavengerPolicy::default(),
+        );
+        if RECLAIM_GUARD.set(guard).is_ok() {
+            crate::hilog::info("idle memory reclaim started");
+        }
+    }
     meow_common::set_host_resolver(Arc::new(ResolverHostHook::new(tunnel.resolver())));
     #[cfg(target_env = "ohos")]
     meow_common::set_bootstrap_host_resolver(Arc::new(ResolverHostHook::new(tunnel.resolver())));
@@ -624,7 +638,13 @@ pub fn update_system_dns(list: &str) {
     tracing::info!("system dns updated: {list}");
 }
 
-pub fn force_gc() {}
+pub fn force_gc() {
+    crate::reclaimer().reclaim_current_thread_and_c_heap();
+    let reclaimer = crate::reclaimer().clone();
+    runtime().spawn(async move {
+        reclaimer.sweep().await;
+    });
+}
 
 fn profile_path(profile_id: &str) -> PathBuf {
     PathBuf::from(home()).join("profiles").join(format!("{profile_id}.yaml"))

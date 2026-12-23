@@ -44,7 +44,7 @@ mkdir -p "$OUT"
 "$CXX_aarch64_unknown_linux_ohos" -shared -fPIC -std=c++17 \
   --sysroot="$SDK/sysroot" \
   -I"$SDK/sysroot/usr/include" \
-  "$ROOT/src/main/cpp/meow_napi.cpp" \
+  "$ROOT/meow/napi.cpp" \
   -L"$ROOT/meow/target/$TARGET/release" -lmeow_engine \
   -lace_napi.z -lhilog_ndk.z \
   -lc++ -ldl -lm -lpthread \

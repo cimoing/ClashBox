@@ -1,4 +1,14 @@
-import { ClashConfig,  IpInfo, ProxyGroup, ProxyMode, ProxySort, SnifferDefault, Traffic, } from "proxy_core";
+import {
+  ClashConfig,
+  DEFAULT_MEOW_WORKER_THREADS,
+  IpInfo,
+  normalizeMeowWorkerThreads,
+  ProxyGroup,
+  ProxyMode,
+  ProxySort,
+  SnifferDefault,
+  Traffic,
+} from "proxy_core";
 import { ANIMATION_DURATION_300, showHomeCard } from "../common/entity/Constants";
 import { ProxyItem } from "../common/datasources/ProxyData";
 import { resourcesBlankData, theResourcesData } from "../components/More/Resources";
@@ -24,22 +34,16 @@ export enum SwitchModeCard{
   Direct = "DIRECT"
 }
 export enum ClashCore {
-  mihomo,
-  // 非mihomo用于开发调试， ui进程运行vpn核心；调试vpn核心崩溃和杀进程问题
-  ClashMeta,
-  ClashRs,
+  // 保留原持久化枚举值，旧版本配置升级时仍能正确识别。
   MeowRs = 3,
 }
 
 export function normalizeClashCore(core: ClashCore | undefined): ClashCore {
-  if (core === ClashCore.MeowRs) {
-    return ClashCore.MeowRs
-  }
-  return ClashCore.mihomo
+  return ClashCore.MeowRs
 }
 
 export function clashCoreLabel(core: ClashCore | undefined): string {
-  return normalizeClashCore(core) === ClashCore.MeowRs ? 'meow-rs' : 'mihomo'
+  return 'meow-rs'
 }
 export class AppFlowingState{
   traffics: TrafficQueue = new TrafficQueue(12)
@@ -83,7 +87,8 @@ export class AppConfig {
   enableConnect: boolean = false
   accessControl: boolean = false
   testUrl: string = DEFAULT_DELAY_TEST_URL
-  clashCore: ClashCore = ClashCore.mihomo
+  clashCore: ClashCore = ClashCore.MeowRs
+  meowWorkerThreads: number = DEFAULT_MEOW_WORKER_THREADS
   switchMode: ProxyMode = ProxyMode.Rule
   constructor() {
   }
@@ -240,6 +245,11 @@ export class AppState {
       const normalizedCore = normalizeClashCore(appConfig.clashCore)
       if (appConfig.clashCore !== normalizedCore) {
         appConfig.clashCore = normalizedCore
+        changed = true
+      }
+      const normalizedWorkers = normalizeMeowWorkerThreads(appConfig.meowWorkerThreads)
+      if (appConfig.meowWorkerThreads !== normalizedWorkers) {
+        appConfig.meowWorkerThreads = normalizedWorkers
         changed = true
       }
       const normalizedTestUrl = normalizeDelayTestUrl(appConfig.testUrl)

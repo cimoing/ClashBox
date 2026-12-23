@@ -1142,7 +1142,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "Choose the mihomo or meow-rs kernel"
+      "value": "meow-rs kernel and worker thread settings"
     },
     {
       "name": "kernel",
@@ -2463,6 +2463,18 @@
     {
       "name": "access_control_limit_msg_black",
       "value": "The blacklist is full, and it supports up to 64 applications"
+    },
+    {
+      "name": "worker_threads",
+      "value": "Kernel worker threads"
+    },
+    {
+      "name": "worker_threads_subtitle",
+      "value": "Choose 1-16 workers (default: 4). Restart the proxy service to apply."
+    },
+    {
+      "name": "worker_threads_invalid",
+      "value": "Enter a whole number between 1 and 16"
     }
   ]
 }

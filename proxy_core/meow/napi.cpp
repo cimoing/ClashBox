@@ -2,7 +2,7 @@
 #include <string>
 
 extern "C" {
-void meow_init(const char *home, const char *version);
+void meow_init(const char *home, const char *version, int worker_threads);
 void meow_start_ipc(const char *path);
 int meow_start_tun(int fd);
 void meow_stop_tun();
@@ -55,12 +55,16 @@ static napi_value Resolved(napi_env env, napi_value value)
 
 static napi_value InitClash(napi_env env, napi_callback_info info)
 {
-    size_t argc = 2;
-    napi_value args[2] = {nullptr};
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     auto home = ReadString(env, args[0]);
     auto version = argc > 1 ? ReadString(env, args[1]) : std::string("1.0.0");
-    meow_init(home.c_str(), version.c_str());
+    int worker_threads = 4;
+    if (argc > 2) {
+        napi_get_value_int32(env, args[2], &worker_threads);
+    }
+    meow_init(home.c_str(), version.c_str(), worker_threads);
     return Undefined(env);
 }
 

@@ -11,6 +11,8 @@ crate-type = ["staticlib"]
 
 [dependencies]
 meow-tunnel = { path = "meow-rs/crates/meow-tunnel" }
+meow-app = { path = "meow-rs/crates/meow-app", default-features = false }
+mimalloc = { version = "0.1", features = ["v2", "no_thp"] }
 meow-config = { path = "meow-rs/crates/meow-config", features = [
     "ss",
     "ss-obfs",

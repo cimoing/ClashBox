@@ -1150,7 +1150,7 @@
     },
     {
       "name": "kernel_subtitle",
-      "value": "選擇 mihomo 或 meow-rs 核心"
+      "value": "meow-rs 核心與工作線程設定"
     },
     {
       "name": "favorite_configuration_tips",
@@ -2423,6 +2423,18 @@
     {
       "name": "placeholder_app_link",
       "value": "例如: https://appgallery.huawei.com/app/C123456789"
+    },
+    {
+      "name": "worker_threads",
+      "value": "核心工作線程"
+    },
+    {
+      "name": "worker_threads_subtitle",
+      "value": "可設定 1-16 個，預設 4 個，重新啟動代理服務生效"
+    },
+    {
+      "name": "worker_threads_invalid",
+      "value": "請輸入 1 到 16 之間的整數"
     },
     {
       "name": "submit_success_thanks",

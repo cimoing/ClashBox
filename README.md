@@ -2,9 +2,9 @@
 
 #### 介绍
 
-ClashBox是一个HarmonyOS NEXT(OpenHarmony)平台的代理软件，使用改版的ClashMate内核
+ClashBox 是一个 HarmonyOS NEXT（OpenHarmony）平台的代理软件，使用 meow-rs 内核。
 
-注意：本仓库主要包含前端与 HAR；运行时内核以预置 `libflclash.so` 形式提供。改版后端完整源码暂不开源，说明见 `proxy_core/src/flclash/CORE_SOURCE.md`。
+内核源码位于 `proxy_core/meow/meow-rs` 子模块，OHOS 嵌入层位于 `proxy_core/meow`。Windows 下可使用 `proxy_core/meow/build-ohos.ps1` 交叉编译 `libmeow.so`。
 
 #### 食用方法
 
@@ -22,6 +22,6 @@ ClashBox是一个HarmonyOS NEXT(OpenHarmony)平台的代理软件，使用改版
 git submodule update --init --recursive
 ```
 
-`xb_components`、`gvisor-ohos` 仍为子模块。未执行上述命令时，`xb_components` 为空目录，构建会失败。`flclash/core` 已移除错误挂载，勿再初始化旧的 Clash.Meta URL。
+`xb_components`、`proxy_core/meow/meow-rs` 为子模块。未执行上述命令时，这些目录可能为空，构建会失败。
 
-Windows 若 `gvisor-ohos` 源文件大量缺失，可先执行 `git config core.longpaths true` 后再 `git submodule update --init --force`。
+Windows 若子模块源文件大量缺失，可先执行 `git config core.longpaths true` 后再 `git submodule update --init --force`。

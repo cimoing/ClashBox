@@ -47,34 +47,56 @@ function switchResourceSize(size: number) {
 
 export const theResourcesData: Array<ResourcesData> = [
   {
-    key: "geoip",
-    resourceName: 'GeoIp',
-    fileName: "GeoIP.dat",
-    resourceSize: 6543,
+    key: "mmdb",
+    resourceName: 'Country MMDB',
+    fileName: "Country.mmdb",
+    resourceSize: 7472,
     updateTime: 1749640201580,
   },
   {
     key: "geosite",
     resourceName: 'GeoSite',
-    fileName: "GeoSite.dat",
-    resourceSize: 8654,
-    updateTime: 1749640201580,
-  },
-  {
-    key: "mmdb",
-    resourceName: 'MMDB',
-    fileName: "geoip.metadb",
-    resourceSize: 8654,
+    fileName: "geosite.dat",
+    resourceSize: 4382,
     updateTime: 1749640201580,
   },
   {
     key: "asn",
     resourceName: 'ASN',
-    fileName: "ASN.mmdb",
-    resourceSize: 8654,
+    fileName: "GeoLite2-ASN.mmdb",
+    resourceSize: 9982,
     updateTime: 1749640201580,
   }
 ]
+
+/** 清理旧内核的 GeoIP.dat / geoip.metadb 条目，并补齐 meow 使用的三种资源。 */
+function normalizeResourceList(value: string): Array<ResourcesData> {
+  const result: Array<ResourcesData> = []
+  try {
+    const saved = JSON.parse(value) as Array<ResourcesData>
+    if (Array.isArray(saved)) {
+      saved.forEach((item) => {
+        const supported = theResourcesData.find((resource) => resource.key === item.key && resource.fileName === item.fileName)
+        if (supported && !result.some((resource) => resource.key === item.key)) {
+          result.push(item)
+        }
+      })
+    }
+  } catch (_) {
+  }
+  theResourcesData.forEach((resource) => {
+    if (!result.some((item) => item.key === resource.key)) {
+      result.push({
+        key: resource.key,
+        resourceName: resource.resourceName,
+        fileName: resource.fileName,
+        resourceSize: resource.resourceSize,
+        updateTime: resource.updateTime
+      })
+    }
+  })
+  return result
+}
 
 export const resourcesBlankData: Array<ResourcesData> = [
   {
@@ -213,10 +235,10 @@ struct Resources {
     this.resourceListData.splice(index, 1, ItemData)
   }
 
-  async updateGeoDateItem(item: ResourcesData) {
+  async updateGeoDateItem(item: ResourcesData): Promise<boolean> {
     try {
       const message = await ClashViewModel.updateGeoData(
-         item.resourceName,
+         item.key,
          item.fileName,
       );
       this.isLoading = -1
@@ -224,22 +246,27 @@ struct Resources {
       if (message != "") {
         console.error("updateGeoDateItem ", message)
         Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_failed'), this) + " " + message })
+        return false
       }
       else {
         Xb_ToastUtil.showToast({ message: getResourceString($r('app.string.update_success'), this) })
+        return true
       }
     } catch (e) {
       this.isLoading = -1
       this.isLoadingAll = false
       console.error("updateGeoDateItem error", e)
       Xb_ToastUtil.showToast({message: getResourceString($r('app.string.update_failed'), this) + (e.message ?? e)})
+      return false
     }
   }
 
   updateGeoDate() {
     this.resourceListData.forEach(async (item, index) => {
-      await this.updateGeoDateItem(item)
-      this.updateTime(index)
+      const updated = await this.updateGeoDateItem(item)
+      if (updated) {
+        this.updateTime(index)
+      }
       this.theNumberUpdated++
       if (index === this.resourceListData.length - 1) {
         this.isRefreshing = false
@@ -248,7 +275,7 @@ struct Resources {
   }
 
   aboutToAppear(): void {
-    this.resourceListData = JSON.parse(this.uiConfig.resourcesData)
+    this.resourceListData = normalizeResourceList(this.uiConfig.resourcesData)
   }
 
   aboutToDisappear(): void {
@@ -348,9 +375,11 @@ struct Resources {
                       .onClick(async () => {
                         this.isON.toggleAnim = true
                         this.isLoading = index
-                        this.updateTime(index)
                         // 资源更新处理
-                        await this.updateGeoDateItem(item)
+                        const updated = await this.updateGeoDateItem(item)
+                        if (updated) {
+                          this.updateTime(index)
+                        }
                         this.isLoading = -1
                       })
                     }

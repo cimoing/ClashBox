@@ -1,7 +1,7 @@
 import { socket } from '@kit.NetworkKit';
 import { common } from '@kit.AbilityKit';
 import { CommonVpnService } from './CommonVpnService';
-import { FlClashVpnService } from './FlClashVpnService';
+import { MeowVpnService } from './MeowVpnService';
 import { startIpc } from './NativeCore';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
@@ -14,12 +14,13 @@ export class SocketStubService {
   vpnService: CommonVpnService
   constructor( context: common.Context) {
     this.clientPool = new Map()
-    this.vpnService = new FlClashVpnService(context)
-    this.vpnService.init()
+    this.vpnService = new MeowVpnService(context)
   }
 
   async startService(requestId: number){
     try {
+      // 必须在创建 IPC 前完成 native/runtime 初始化，否则 worker 配置可能在 runtime 创建后才传入。
+      await this.vpnService.init()
       const socketPath = this.vpnService.context.filesDir + '/ClashBox.sock'
       const goPath = this.vpnService.context.filesDir + '/clash_go.sock'
       // 清理上次进程残留的 socket 文件(强杀/异常退出时 onDestroy 未执行)，

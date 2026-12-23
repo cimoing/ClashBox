@@ -21,8 +21,7 @@ import {
   clearRequestList,
   startListener,
   stopListener,
-  updateDns,
-  nativeCoreName
+  updateDns
 } from './NativeCore';
 import { Address, AddressWithPrefix, CommonVpnService, cidrToRoute, VpnConfig } from './CommonVpnService';
 import { JSON, util } from '@kit.ArkTS';
@@ -33,6 +32,7 @@ import { getHome, getProfilePath } from '../appPath';
 import { ClashConfig, Tun, UpdateConfigParams } from '../models/ClashConfig';
 import { readFile, readFileUri, readText } from '../fileUtils';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
+import { getMeowWorkerThreads } from './MeowRuntimeConfig';
 
 /** Go SocketHook 等待 protect 的上限，见 lib_linux.go */
 const PROTECT_GO_WAIT_MS = 5000
@@ -64,7 +64,7 @@ export interface VpnOptions {
 }
 
 
-export class FlClashVpnService extends CommonVpnService {
+export class MeowVpnService extends CommonVpnService {
   vpnConnection: vpnExtension.VpnConnection | undefined
   public configPath: string = ""
   protectSocketPath: string = ""
@@ -383,10 +383,11 @@ export class FlClashVpnService extends CommonVpnService {
       })
     })
   }
-  override async init() {
+  override async init(): Promise<void> {
     const home = await getHome(this.context)
-    console.info(`[ClashLoad] initClash core=${nativeCoreName()} home=${home}`)
-    initClash(home, "1.0.0")
+    const workerThreads = getMeowWorkerThreads(this.context)
+    console.info(`[ClashLoad] initClash core=meow-rs home=${home} workers=${workerThreads}`)
+    initClash(home, "1.0.0", workerThreads)
   }
 }
 

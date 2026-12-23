@@ -1,6 +1,12 @@
 import { BORDER_RADIUS_20 } from "../../common/entity/Constants"
 import TopBuilder from "./TopBuilder"
-import { AppConfig, ClashCore, UIConfig, clashCoreLabel, normalizeClashCore } from '../../entryability/AppState'
+import { AppConfig, ClashCore, UIConfig, normalizeClashCore } from '../../entryability/AppState'
+import {
+  MAX_MEOW_WORKER_THREADS,
+  MIN_MEOW_WORKER_THREADS,
+  normalizeMeowWorkerThreads,
+} from 'proxy_core'
+import { Xb_ToastUtil } from 'xb_components'
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import ClashViewModel from "../../entryability/ClashViewModel"
@@ -15,9 +21,71 @@ struct Kernel {
   @StorageLink ('currentWidthBreakpoint') widthBp: WidthBreakpoint = 1
   @StorageLink('appConfig') appConfig: AppConfig = new AppConfig()
   @State switching: boolean = false
+  @State workerInput: string = '4'
 
   aboutToAppear(): void {
     this.appConfig.clashCore = normalizeClashCore(this.appConfig.clashCore)
+    this.appConfig.meowWorkerThreads = normalizeMeowWorkerThreads(this.appConfig.meowWorkerThreads)
+    this.workerInput = this.appConfig.meowWorkerThreads.toString()
+  }
+
+  private saveWorkerThreads(): void {
+    const input = this.workerInput.trim()
+    const value = Number(input)
+    if (input.length === 0 || !Number.isInteger(value) ||
+      value < MIN_MEOW_WORKER_THREADS || value > MAX_MEOW_WORKER_THREADS) {
+      Xb_ToastUtil.showToast({ message: $r('app.string.worker_threads_invalid'), duration: 2000 })
+      this.workerInput = normalizeMeowWorkerThreads(this.appConfig.meowWorkerThreads).toString()
+      return
+    }
+    this.appConfig.meowWorkerThreads = value
+    AppStorage.setOrCreate('appConfig', this.appConfig)
+    cardManager.setAppConfig(this.appConfig)
+    this.workerInput = value.toString()
+    Xb_ToastUtil.showToast({ message: $r('app.string.restart_vpn_tips'), duration: 2000 })
+  }
+
+  @Builder
+  workerThreadsRow() {
+    Column({ space: 12 }) {
+      Column({ space: 4 }) {
+        Text($r('app.string.worker_threads'))
+          .fontWeight(FontWeight.Bold)
+          .fontSize(16)
+        Text($r('app.string.worker_threads_subtitle'))
+          .fontColor($r('sys.color.font_secondary'))
+          .fontSize(14)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+
+      Row({ space: 12 }) {
+        TextInput({ text: this.workerInput, placeholder: '1-16' })
+          .type(InputType.Number)
+          .maxLength(2)
+          .layoutWeight(1)
+          .height(40)
+          .backgroundColor($r('app.color.background'))
+          .onChange((value: string) => {
+            this.workerInput = value
+          })
+          .onSubmit(() => {
+            this.saveWorkerThreads()
+          })
+        Button($r('app.string.Save'))
+          .height(40)
+          .backgroundColor(this.icon_emphasize)
+          .fontColor(Color.White)
+          .onClick(() => {
+            this.saveWorkerThreads()
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor($r('app.color.container_background'))
+    .borderRadius(BORDER_RADIUS_20)
   }
 
   private async selectCore(core: ClashCore): Promise<void> {
@@ -90,13 +158,8 @@ struct Kernel {
         pathStack: this.SettingsPageInfos
       })
       Column({space:10}) {
-        this.kernelRow('mihomo', $r('app.string.new_kernel'), $rawfile('mihomo.png'), ClashCore.mihomo, 'kernel0')
         this.kernelRow('meow-rs', $r('app.string.meow_kernel'), $rawfile('kl.png'), ClashCore.MeowRs, 'kernel1')
-
-        Text($r('app.string.switch_core_prompt', clashCoreLabel(this.appConfig.clashCore)))
-          .fontWeight(FontWeight.Normal)
-          .fontSize(15)
-
+        this.workerThreadsRow()
       }.alignItems(HorizontalAlign.Start)
       .padding({ left: PageMargin(this.widthBp, this.heightBp), right: PageMargin(this.widthBp, this.heightBp) })
     }

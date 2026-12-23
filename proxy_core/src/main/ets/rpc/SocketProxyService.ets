@@ -9,7 +9,7 @@ import  fs from  "@ohos.file.fs"
 import { fileIo, fileUri } from "@kit.CoreFileKit";
 import { UpdateConfigParams } from '../models/ClashConfig';
 import { queryCurrentIpInfo, flushHttpConnections } from '../Request';
-import { Fd, ParseProxyGroup, VpnOptions } from './FlClashVpnService';
+import { Fd, ParseProxyGroup, VpnOptions } from './MeowVpnService';
 import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
@@ -52,7 +52,7 @@ export class SocketProxyService implements IClashManager {
 
   /**
    * 切网：只进入看门狗宽限期，并尽量刷新网卡邻居表。
-   * DNS / closeConnections 由 VPN 扩展进程内 FlClashVpnService 经 NAPI 直接处理，
+   * DNS / closeConnections 由 VPN 扩展进程内 MeowVpnService 经 NAPI 直接处理，
    * 避免 UI↔内核双通道重复 RPC（sock 抖动时更容易打满连接重试）。
    */
   private async onNetworkChanged(): Promise<void> {

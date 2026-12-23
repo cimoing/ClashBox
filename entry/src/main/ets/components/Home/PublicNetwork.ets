@@ -10,7 +10,6 @@ import { customAnimationUtil } from '../../common/utils/Animation'
 import { HomeCardFontSize,
   HomeCardIPFontSize,
   HomeCardPadding, HomeCardPartSmallFontSize } from '../../common/breakpoint/BreakPoint'
-import { updateGeoData } from 'proxy_core/src/main/cpp/types/libflclash/Index'
 import { Xb_ToastUtil } from 'xb_components'
 
 @Component

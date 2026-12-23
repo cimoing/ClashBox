@@ -6,7 +6,7 @@ import { SocketProxyService, Profile, ProfileType, UpdateConfigParams, ClashConf
   Provider,
   ProxyMode,
   ProxySort} from "proxy_core";
-import { socket, vpnExtension } from "@kit.NetworkKit";
+import { http, socket, vpnExtension } from "@kit.NetworkKit";
 import { ConfigData } from "../common/entity/PageArgumentEntity";
 import { convertTimeGapToMilliseconds } from "../common/entity/Constants";
 import { PromptAction, promptAction as promptActionKit } from "@kit.ArkUI";
@@ -20,7 +20,7 @@ import { ProxyItem } from "../common/datasources/ProxyData";
 import { hilog } from "@kit.PerformanceAnalysisKit";
 import { readText } from "proxy_core/src/main/ets/fileUtils";
 import { AccessControl, HealthCheckResult, VpnRawOptions } from "proxy_core/src/main/ets/rpc/IClashManager";
-import { url } from "@kit.ArkTS";
+import { url, util } from "@kit.ArkTS";
 import { cardManager } from "../common/utils/CardManageUtil";
 import { PROXY_STARTED_DURATION_INIT_VALUE } from "../common/entity/Constants";
 import { Timer } from "../common/utils/HHmmssTimer";
@@ -28,6 +28,97 @@ import { number2Time } from "../common/utils/TimeConvertUtil";
 import { picker } from "@kit.CoreFileKit"
 import { Xb_GetResourceString, Xb_ToastUtil } from "xb_components";
 import { accessControlRdb } from "../common/datasources/AccessControlRdb";
+import { copyFileInChunks } from "proxy_core/src/main/ets/fileUtils";
+import { BusinessError } from "@kit.BasicServicesKit";
+
+function caughtDescription(error: Object): string {
+  const businessError = error as BusinessError
+  return businessError?.message ?? String(error)
+}
+
+interface GeoFileNameMap {
+  mmdb: string
+  asn: string
+  geosite: string
+}
+
+const geoFileNames: GeoFileNameMap = {
+  mmdb: 'Country.mmdb',
+  asn: 'GeoLite2-ASN.mmdb',
+  geosite: 'geosite.dat'
+}
+
+function geoFileName(geoType: string): string {
+  if (geoType === 'mmdb') {
+    return geoFileNames.mmdb
+  }
+  if (geoType === 'asn') {
+    return geoFileNames.asn
+  }
+  if (geoType === 'geosite') {
+    return geoFileNames.geosite
+  }
+  return ''
+}
+
+/** GEO 资源最小可接受大小：内置文件为 7.6M / 10.2M / 4.5M，1M 下限可拦截错误页与单分片残留。 */
+const GEO_MIN_BYTES = 1024 * 1024
+/** MaxMind DB 元数据标记：AB CD EF "MaxMind.com"，位于文件末尾 128KB 内。 */
+const MMDB_METADATA_MARKER: number[] = [
+  0xab, 0xcd, 0xef, 0x4d, 0x61, 0x78, 0x4d, 0x69, 0x6e, 0x64, 0x2e, 0x63, 0x6f, 0x6d
+]
+
+/** 校验 GEO 文件是否可用，返回空字符串表示通过，否则返回原因。 */
+async function geoContentError(filePath: string, fileName: string): Promise<string> {
+  let size = 0
+  try {
+    size = (await fs.stat(filePath)).size
+  } catch (e) {
+    return `文件不存在或无法读取：${caughtDescription(e as Error)}`
+  }
+  if (size < GEO_MIN_BYTES) {
+    return `文件过小（${size} 字节，正常应大于 ${GEO_MIN_BYTES} 字节）`
+  }
+  let handle: fs.File | undefined
+  try {
+    handle = await fs.open(filePath, fs.OpenMode.READ_ONLY)
+    const headBuffer = new ArrayBuffer(64)
+    const headLen = await fs.read(handle.fd, headBuffer, { offset: 0, length: headBuffer.byteLength })
+    const decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true })
+    const headText = decoder.decodeToString(new Uint8Array(headBuffer, 0, headLen)).trimStart().toLowerCase()
+    if (headText.startsWith('<!doctype') || headText.startsWith('<html') || headText.startsWith('<?xml') || headText.startsWith('{')) {
+      return '返回内容是 HTML/JSON 错误页，不是 GEO 数据文件'
+    }
+    if (fileName.endsWith('.mmdb')) {
+      const tailLen = Math.min(size, 128 * 1024)
+      const tailBuffer = new ArrayBuffer(tailLen)
+      const readLen = await fs.read(handle.fd, tailBuffer, { offset: size - tailLen, length: tailLen })
+      const tail = new Uint8Array(tailBuffer, 0, readLen)
+      let found = false
+      for (let i = 0; i <= tail.length - MMDB_METADATA_MARKER.length; i++) {
+        let matched = true
+        for (let j = 0; j < MMDB_METADATA_MARKER.length; j++) {
+          if (tail[i + j] !== MMDB_METADATA_MARKER[j]) {
+            matched = false
+            break
+          }
+        }
+        if (matched) {
+          found = true
+          break
+        }
+      }
+      if (!found) {
+        return 'MMDB 元数据标记缺失，文件已损坏'
+      }
+    }
+    return ''
+  } finally {
+    if (handle) {
+      await fs.close(handle)
+    }
+  }
+}
 
 export interface DelayInfo{
     name: string
@@ -410,8 +501,137 @@ export class ClashViewModel {
     return result;
   }
 
-  async updateGeoData( geoType: string, geoName: string): Promise<string>{
-    return this.socketProxy.updateGeoData(geoType, geoName)
+  async updateGeoData(geoType: string, _geoName: string): Promise<string>{
+    const geoUrls = AppStorage.get<ClashConfig>('clashConfig')?.['geox-url']
+    let sourceUrl = ''
+    if (geoType === 'mmdb') {
+      sourceUrl = geoUrls?.mmdb ?? ''
+    } else if (geoType === 'asn') {
+      sourceUrl = geoUrls?.asn ?? ''
+    } else if (geoType === 'geosite') {
+      sourceUrl = geoUrls?.geosite ?? ''
+    }
+    const fileName = geoFileName(geoType)
+    if (sourceUrl.length === 0 || fileName.length === 0) {
+      return `不支持的 GEO 资源：${geoType}`
+    }
+    if (!this.context) {
+      return '应用上下文未初始化'
+    }
+    const home = await getHome(this.context)
+    const destinationPath = `${home}/${fileName}`
+    const temporaryPath = `${destinationPath}.download`
+    const request = http.createHttp()
+    let temporaryFile: fs.File | undefined
+    let downloadedBytes = 0
+    let writeError = ''
+    let finishTimer: number = -1
+    try {
+      temporaryFile = fs.openSync(temporaryPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
+      const output = temporaryFile
+      const streamFinished = new Promise<void>((resolve, reject) => {
+        finishTimer = setTimeout(() => {
+          reject(new Error('GEO 下载流超时'))
+        }, 120000)
+        request.on('dataReceive', (data: ArrayBuffer) => {
+          try {
+            // 不传 WriteOptions.offset 时从当前文件指针续写，短写时只写剩余切片；
+            // 若传 offset: written，每个分片都会从文件头覆盖，最终只剩单分片大小。
+            let written = 0
+            while (written < data.byteLength) {
+              const chunk = data.slice(written, data.byteLength)
+              written += fs.writeSync(output.fd, chunk)
+            }
+            downloadedBytes += data.byteLength
+          } catch (error) {
+            const exception = error as BusinessError
+            writeError = exception?.message ?? String(error)
+            request.destroy()
+            clearTimeout(finishTimer)
+            resolve()
+          }
+        })
+        request.on('dataEnd', () => {
+          clearTimeout(finishTimer)
+          resolve()
+        })
+      })
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.GET,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        usingCache: false,
+        connectTimeout: 30000,
+        readTimeout: 60000,
+        header: { 'User-Agent': AppState.globalUA }
+      }
+      // requestInStream 的 Promise 在响应头到达时即返回，必须等 dataEnd 才表示响应体写完整。
+      const responseCode: number = await request.requestInStream(sourceUrl, options)
+      if (responseCode !== http.ResponseCode.OK) {
+        throw new Error(`HTTP ${responseCode}`)
+      }
+      await streamFinished
+      fs.closeSync(temporaryFile)
+      temporaryFile = undefined
+      if (writeError.length > 0) {
+        throw new Error(writeError)
+      }
+      if (downloadedBytes <= 0) {
+        throw new Error('下载文件为空')
+      }
+      const invalidReason = await geoContentError(temporaryPath, fileName)
+      if (invalidReason.length > 0) {
+        throw new Error(`GEO 资源内容无效：${invalidReason}`)
+      }
+      const backupPath = `${destinationPath}.previous`
+      if (await fs.access(destinationPath)) {
+        await fs.copyFile(destinationPath, backupPath)
+      }
+      try {
+        fs.renameSync(temporaryPath, destinationPath)
+      } catch (error) {
+        // rename() 不保证替换已有文件；仍保留旧文件，只有完整新文件存在时才替换。
+        if (await fs.access(destinationPath)) {
+          await fs.unlink(destinationPath)
+        }
+        fs.renameSync(temporaryPath, destinationPath)
+      }
+      console.info(`[ClashLoad] GEO 更新完成 type=${geoType} file=${fileName} bytes=${downloadedBytes}`)
+      // Country.mmdb 的国家索引在加载配置时构建；其余文件更新后也统一重建，避免继续使用旧数据。
+      const loaded = await this.loadConfig(false, 'updateGeoData')
+      if (!loaded) {
+        if (await fs.access(backupPath)) {
+          await fs.unlink(destinationPath)
+          fs.renameSync(backupPath, destinationPath)
+          await this.loadConfig(false, 'updateGeoData-rollback')
+        }
+        throw new Error('资源更新后配置加载失败，已恢复原文件')
+      }
+      if (await fs.access(backupPath)) {
+        await fs.unlink(backupPath)
+      }
+      return ''
+    } catch (error) {
+      if (temporaryFile) {
+        try {
+          fs.closeSync(temporaryFile)
+        } catch (_) {
+        }
+      }
+      try {
+        await fs.unlink(temporaryPath)
+      } catch (_) {
+      }
+      try {
+        await fs.unlink(`${destinationPath}.previous`)
+      } catch (_) {
+      }
+      return caughtDescription(error)
+    } finally {
+      if (finishTimer >= 0) {
+        clearTimeout(finishTimer)
+      }
+      request.destroy()
+    }
   }
   async getTraffic(onlyProxy: boolean){
     return await this.socketProxy.queryTrafficNow(onlyProxy)
@@ -818,6 +1038,13 @@ export class ClashViewModel {
       console.error(`[ClashLoad] 检查配置文件失败 path=${profilePath} err=${describeCaught(e as Error)}`)
     }
     console.info(`[ClashLoad] 开始 caller=${name} patch=${patch} clashCore=${appConfig?.clashCore} profileId=${profileId} profileName=${profile?.name} profileType=${profile?.type} path=${profilePath} exists=${profileExists} size=${profileSize}`)
+    // GEOIP / GEOSITE / ASN 规则依赖本地数据库；若文件被误删或首次初始化失败，
+    // 在加载配置前用内置资源补齐，避免内核因缺 Country.mmdb 拒绝带 GEOIP 规则的配置。
+    try {
+      await this.initGeoIp()
+    } catch (e) {
+      console.error(`[ClashLoad] 补齐内置 GEO 资源失败 caller=${name} err=${describeCaught(e as Error)}`)
+    }
     await this.logGeoFiles(home)
     try {
       await this.loadProfileAndConfig(profileId, clashConfig, {
@@ -843,29 +1070,48 @@ export class ClashViewModel {
   }
 
   async initGeoIp(){
-    let home = await getHome(this.context)
-    console.info(`[ClashLoad] initGeoIp home=${home} resourceDir=${this.context?.resourceDir}`)
-    let geoIp = await readFile(this.context?.resourceDir + "/geoip.metadb")
-    console.info(`[ClashLoad] 读取资源 geoip.metadb bytes=${geoIp?.byteLength ?? -1}`)
-    writeFile(home+ "/geoip.metadb", geoIp)
-    let geoip = await readFile(this.context?.resourceDir + "/GeoIP.dat")
-    console.info(`[ClashLoad] 读取资源 GeoIP.dat bytes=${geoip?.byteLength ?? -1}`)
-    writeFile(home + "/GeoIP.dat", geoip)
-    let geoSite = await readFile(this.context?.resourceDir + "/GeoSite.dat")
-    console.info(`[ClashLoad] 读取资源 GeoSite.dat bytes=${geoSite?.byteLength ?? -1}`)
-    writeFile(home + "/GeoSite.dat", geoSite)
-    writeFile(home + "/geosite.dat", geoSite)
-    let Country = await readFile(this.context?.resourceDir + "/ASN.mmdb")
-    console.info(`[ClashLoad] 读取资源 ASN.mmdb bytes=${Country?.byteLength ?? -1}`)
-    writeFile(home + "/ASN.mmdb", Country)
-    let countryMmdb = await readFile(this.context?.resourceDir + "/Country.mmdb")
-    console.info(`[ClashLoad] 读取资源 Country.mmdb bytes=${countryMmdb?.byteLength ?? -1}`)
-    writeFile(home + "/Country.mmdb", countryMmdb)
+    const home = await getHome(this.context)
+    const resourceDir = this.context?.resourceDir
+    if (!resourceDir) {
+      throw new Error('GEO 初始化失败：resourceDir 不可用')
+    }
+    console.info(`[ClashLoad] initGeoIp home=${home} resourceDir=${resourceDir}`)
+    for (const name of Object.keys(geoFileNames)) {
+      const fileName = geoFileName(name)
+      const sourcePath = `${resourceDir}/${fileName}`
+      const destinationPath = `${home}/${fileName}`
+      const sourceSize = (await fs.stat(sourcePath)).size
+      // 保留用户更新过的有效 GEO 文件；缺失或内容损坏时用内置资源恢复，
+      // 避免 16KB 错误页/单分片残留导致 meow-rs 解析 MMDB 时 panic。
+      if (await fs.access(destinationPath)) {
+        const invalidReason = await geoContentError(destinationPath, fileName)
+        if (invalidReason.length === 0) {
+          console.info(`[ClashLoad] GEO 保留现有文件 file=${fileName} bundledBytes=${sourceSize}`)
+          continue
+        }
+        const destSize = (await fs.stat(destinationPath)).size
+        console.warn(`[ClashLoad] GEO 现有文件损坏，使用内置资源恢复 file=${fileName} destBytes=${destSize} bundledBytes=${sourceSize} reason=${invalidReason}`)
+        try {
+          await fs.unlink(destinationPath)
+        } catch (_) {
+        }
+      }
+      await copyFileInChunks(sourcePath, destinationPath)
+      console.info(`[ClashLoad] GEO 分块复制完成 file=${fileName} bytes=${sourceSize}`)
+    }
+    // 旧版本残留不再被 meow 使用，也避免新版再次复制同一份 GeoSite/ASN 数据。
+    for (const name of ['geoip.metadb', 'GeoIP.dat', 'GeoSite.dat', 'ASN.mmdb', 'country.mmdb']) {
+      try {
+        await fs.unlink(`${home}/${name}`)
+        console.info(`[ClashLoad] GEO 清理旧副本 file=${name}`)
+      } catch (_) {
+      }
+    }
     await this.logGeoFiles(home)
   }
 
   private async logGeoFiles(home: string): Promise<void> {
-    const names: string[] = ["Country.mmdb", "geoip.metadb", "geosite.dat", "GeoSite.dat", "ASN.mmdb", "GeoLite2-ASN.mmdb"]
+    const names: string[] = ["Country.mmdb", "geosite.dat", "GeoLite2-ASN.mmdb"]
     for (let i = 0; i < names.length; i++) {
       const name = names[i]
       const path = `${home}/${name}`
@@ -898,34 +1144,14 @@ export async  function readFile(filePath: string): Promise<Uint8Array | null> {
   if(!await fs.access(filePath))
     return null;
   const file = await fs.open(filePath)
-  const stats = await fs.stat(filePath)
-  let bufSize = stats.size;
-  let buf = new ArrayBuffer(bufSize);
-  await fs.read(file.fd, buf, { offset: 0, length: bufSize });
-  await fs.close(file);
-  return new Uint8Array(buf);
-}
-export function writeFile(filePath: string, data: Uint8Array | null) {
   try {
-    // 防止资源被覆盖
-    if (fs.accessSync(filePath, fs.AccessModeType.EXIST)) {
-      console.info(`[ClashLoad] 跳过写入，文件已存在 path=${filePath}`)
-      return;
-    }
-    if(data != null && data.byteLength > 0){
-      const file = fs.openSync(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE| fs.OpenMode.TRUNC)
-      fs.writeSync(file.fd, data.buffer);
-      fs.fsyncSync(file.fd)
-      fs.closeSync(file);
-      console.info(`[ClashLoad] 写入成功 path=${filePath} bytes=${data.byteLength}`)
-    } else {
-      console.error(`[ClashLoad] 写入跳过，资源为空 path=${filePath} bytes=${data?.byteLength ?? -1}`)
-    }
-  }catch (e) {
-    hilog.error(0x0000, 'EntryAbility', '%{public}s', 'write ' + filePath + ' failure: ' + e.message + e.stack);
-    console.error(`[ClashLoad] 写入失败 path=${filePath} err=${e.message}`)
+    const stats = await fs.stat(filePath)
+    const buf = new ArrayBuffer(stats.size);
+    await fs.read(file.fd, buf, { offset: 0, length: stats.size });
+    return new Uint8Array(buf);
+  } finally {
+    await fs.close(file);
   }
-
 }
 
 export default new ClashViewModel()

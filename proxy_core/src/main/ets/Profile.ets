@@ -110,37 +110,16 @@ export class Profile {
 
     const maxRetries = 2;
     let lastError: Error | null = null;
-    // 原生 Go 下载器一旦失败（多为 TLS 证书问题），后续重试直接走系统 http 兜底，
-    // 避免每次重试都先经历一次原生失败等待，加快整体下载速度
-    let nativeFailed = false;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        let result: string;
-        if (!nativeFailed) {
-          try {
-            console.info(`[ClashLoad] UpdateConfig 第${attempt}次原生下载开始 ua=${requestUa}`)
-            result = await socketProxy.downloadConfig(this.url, requestUa, tempYamlPath)
-            console.info(`[ClashLoad] UpdateConfig 原生下载返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
-            if (!result) {
-              throw new Error("原生下载返回空结果")
-            }
-          } catch (e) {
-            nativeFailed = true
-            // 原生 Go 下载器严格校验 TLS 证书（部分订阅源用自签名/私有 CA 证书会失败），
-            // 降级为系统 @ohos.net.http 模块兜底下载（走系统证书链），失败则抛出原错误
-            const nativeErr = e instanceof Error ? `${e.name}:${e.message}` : String(e)
-            console.warn(`[Profile] UpdateConfig 原生下载失败，尝试系统 HTTP 兜底: ${nativeErr}`)
-            console.error(`[ClashLoad] UpdateConfig 原生下载失败 attempt=${attempt} err=${nativeErr} text=${String(e)}`)
-            result = await this.downloadConfigFallback(this.url, requestUa, tempYamlPath)
-            console.info(`[ClashLoad] UpdateConfig HTTP 兜底返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
-          }
-        } else {
-          // 原生已确认失败（如 TLS 证书问题），重试直接走系统 http 兜底
-          console.info(`[ClashLoad] UpdateConfig 第${attempt}次直接走 HTTP 兜底`)
-          result = await this.downloadConfigFallback(this.url, requestUa, tempYamlPath)
-          console.info(`[ClashLoad] UpdateConfig HTTP 兜底返回 length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)}`)
+        // 订阅始终由应用通过系统 HTTP 下载；内核只负责校验已下载的配置。
+        console.info(`[ClashLoad] UpdateConfig 第${attempt}次应用 HTTP 下载开始 ua=${requestUa}`)
+        const result = await this.downloadConfig(this.url, requestUa, tempYamlPath)
+        if (!result) {
+          throw new Error("应用下载返回空结果")
         }
+        console.info(`[ClashLoad] UpdateConfig 应用 HTTP 下载完成 length=${result.length}`)
         let disposition :string | undefined;
         let userinfo: string | undefined;
         try {
@@ -207,7 +186,7 @@ export class Profile {
         lastError = error instanceof Error ? error : new Error(String(error));
         const errName = error instanceof Error ? error.name : "unknown"
         const errMessage = error instanceof Error ? error.message : String(error)
-        console.error(`[ClashLoad] UpdateConfig 第${attempt}次失败 name=${errName} message=${errMessage.length === 0 ? "<empty>" : errMessage} text=${String(error)} nativeFailed=${nativeFailed}`)
+        console.error(`[ClashLoad] UpdateConfig 第${attempt}次失败 name=${errName} message=${errMessage.length === 0 ? "<empty>" : errMessage} text=${String(error)}`)
 
         try {
           if (await fs.access(tempYamlPath, fs.AccessModeType.EXIST)) {
@@ -230,11 +209,10 @@ export class Profile {
   }
 
   /**
-   * 原生 Go 下载器 TLS 证书校验失败的兜底下载：
-   * 使用系统 @ohos.net.http 模块（走系统证书链），将响应写入 tempYamlPath，
-   * 返回与原生 downloadConfig 一致的 JSON（content-disposition / subscription-userinfo）
+   * 使用应用侧 @ohos.net.http 下载订阅，响应写入 tempYamlPath。
+   * 返回订阅元信息 JSON（content-disposition / subscription-userinfo）。
    */
-  private async downloadConfigFallback(url: string, ua: string, filePath: string): Promise<string> {
+  private async downloadConfig(url: string, ua: string, filePath: string): Promise<string> {
     const httpRequest = http.createHttp()
     // 确保内置的 Let's Encrypt YE1 中间证书可用（rawfile → 应用目录）：
     // 部分订阅源服务器只发送叶子证书、缺失中间证书，导致链验证失败；

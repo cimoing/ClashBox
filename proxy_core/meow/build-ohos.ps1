@@ -238,7 +238,7 @@ try {
     $LinkArgs = @(
         '-shared', '-fPIC', '-std=c++17',
         "--target=$ClangArch", "--sysroot=$Sysroot", "-I$Sysroot/usr/include",
-        (Join-Path $ProxyCoreDir 'src\main\cpp\meow_napi.cpp'),
+        (Join-Path $MeowDir 'napi.cpp'),
         "-L$(Join-Path $MeowDir "target\$Target\release")", '-lmeow_engine',
         '-lace_napi.z', '-lhilog_ndk.z', '-lc++', '-ldl', '-lm', '-lpthread',
         '-Wl,-soname,libmeow.so', '-o', $Output

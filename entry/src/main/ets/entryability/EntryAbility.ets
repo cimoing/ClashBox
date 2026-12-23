@@ -464,7 +464,10 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate("appConfig", appConfig)
       cardManager.setAppConfig(appConfig)
     }
-    await ClashViewModel.ChangeCore(selectedCore);
+    const coreReady = await ClashViewModel.ChangeCore(selectedCore);
+    if (!coreReady) {
+      throw new Error('VPN 核心启动失败')
+    }
     this.isChangeCore = true
     await ClashViewModel.initProfile();
     EventHub.on(EventKey.LoadClashConfig, (isPatch: boolean) => {
@@ -526,10 +529,14 @@ export default class EntryAbility extends UIAbility {
     }
     await this.ensureCoreReady();
 
-    const flag = await ClashViewModel.vpnConfigIsLoad()
-    if (!flag) {
-      cardManager.pushCartProxyMode(false, '核心配置未加载成功,请重新启动')
-      return
+    if (proxyActionType === ProxyActionType.START) {
+      // 冷启动内核可能尚未监听 IPC；先等待并就绪本地配置，再进入 StartVpn。
+      // 不在此直接读取一次 vpnConfigIsLoad 后退出，避免绕过 StartVpn 的补加载流程。
+      const loaded = await ClashViewModel.ensureConfigLoaded('CardClashCoreEvent')
+      if (!loaded) {
+        cardManager.pushCartProxyMode(false, '配置加载失败，请检查订阅或稍后重试')
+        return
+      }
     }
 
     const proxyNodeInfo = cardManager.getSelectedProxyNode()
