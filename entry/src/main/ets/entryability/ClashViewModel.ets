@@ -9,7 +9,7 @@ import { SocketProxyService, Profile, ProfileType, UpdateConfigParams, ClashConf
 import { socket, vpnExtension } from "@kit.NetworkKit";
 import { ConfigData } from "../common/entity/PageArgumentEntity";
 import { convertTimeGapToMilliseconds } from "../common/entity/Constants";
-import { PromptAction } from "@kit.ArkUI";
+import { PromptAction, promptAction as promptActionKit } from "@kit.ArkUI";
 import { ProxyGroup } from "proxy_core/src/main/ets/models/Common";
 import { ConfigExtendedParams } from "proxy_core/src/main/ets/models/ClashConfig";
 import { EventHub, EventKey } from "../common/EventHub";
@@ -41,10 +41,21 @@ export class ClashViewModel {
   context: Context | undefined
   proxyStartedTimer = new Timer()
   static promptAction: PromptAction
-  async init(context: Context, promptAction: PromptAction) {
+  /** @description 安全弹 toast：UI 未就绪时降级为日志，避免 undefined is not callable */
+  static toast(options: promptActionKit.ShowToastOptions) {
+    try {
+      ClashViewModel.promptAction?.showToast(options)
+    } catch (e) {
+      console.error(`[ClashViewModel] toast failed: ${JSON.stringify(e)}`)
+    }
+  }
+  async init(context: Context, promptAction: PromptAction | undefined) {
     AppState.globalUA =  "clash.meta/1.19.5"
     this.context = context
-    ClashViewModel.promptAction = promptAction
+    // UI 未就绪（卡片/快捷方式后台冷启动）时不覆盖已初始化的 promptAction，避免 undefined.showToast 崩溃
+    if (promptAction) {
+      ClashViewModel.promptAction = promptAction
+    }
     await this.profileRepo.init(context)
     this.socketProxy.init(context)
     this.socketProxy.onConnectionRefused = () => {
@@ -135,7 +146,7 @@ export class ClashViewModel {
         try {
           let filePicker = new picker.DocumentViewPicker(this.context!)
           let options = new picker.DocumentSelectOptions()
-          ClashViewModel.promptAction.showToast({ message: `${Xb_GetResourceString($r('app.string.file_config_restore_toast_1'), this.context)} ${profile.name}` })
+          ClashViewModel.toast({ message: `${Xb_GetResourceString($r('app.string.file_config_restore_toast_1'), this.context)} ${profile.name}` })
           const documentSelectResult = await filePicker.select(options)
           newProfile.url = documentSelectResult[0]
           newProfile.name = decodeURIComponent(newProfile.url.substring(newProfile.url.lastIndexOf('/') + 1)) ?? profile.name
@@ -166,7 +177,7 @@ export class ClashViewModel {
           })
       } else {
         console.error("ClashBox 配置文件不存在，保存失败");
-        ClashViewModel.promptAction.showToast({message: "文件保存失败！"})
+        ClashViewModel.toast({message: "文件保存失败！"})
       }
     }
   }
@@ -191,7 +202,7 @@ export class ClashViewModel {
         throw new Error(err.message)
       }
     } else {
-      ClashViewModel.promptAction.showToast({message: "文件保存失败！"})
+      ClashViewModel.toast({message: "文件保存失败！"})
     }
   }
 
@@ -208,7 +219,7 @@ export class ClashViewModel {
           console.info(`[ClashLoad] updateProfileConfig 成功 id=${id} name=${profile.name}`)
           await this.profileRepo.addOrUpdate(profile)
           if (this.context) {
-            ClashViewModel.promptAction.showToast({ message: `${Xb_GetResourceString($r('app.string.Configuration'), this.context)} ${profile.name} ${Xb_GetResourceString($r('app.string.update_success'), this.context)}`})
+            ClashViewModel.toast({ message: `${Xb_GetResourceString($r('app.string.Configuration'), this.context)} ${profile.name} ${Xb_GetResourceString($r('app.string.update_success'), this.context)}`})
           }
         } catch (e) {
           let message = ""
@@ -242,7 +253,7 @@ export class ClashViewModel {
       await this.socketProxy.changeProxy(g, p)
       EventHub.sendEvent(EventKey.checkIpInfo)
     } catch (e) {
-      ClashViewModel.promptAction.showToast({message: e.message, duration:3000})
+      ClashViewModel.toast({message: e.message, duration:3000})
     }
   }
   async setVpnOptions(options: VpnRawOptions){
@@ -250,7 +261,7 @@ export class ClashViewModel {
       let result = await this.socketProxy.setOptionStates(options)
       console.log("setVpnOptions", result)
     } catch (e) {
-      ClashViewModel.promptAction.showToast({message: e.message, duration:3000})
+      ClashViewModel.toast({message: e.message, duration:3000})
     }
   }
 
@@ -421,7 +432,7 @@ export class ClashViewModel {
   async updateProvider(provider: Provider){
     let result = await this.socketProxy.updateProvider(provider)
     if(result && result != ""){
-      ClashViewModel.promptAction.showToast({message: provider.name + ":" + result})
+      ClashViewModel.toast({message: provider.name + ":" + result})
     }
   }
   async upLoadProvider(provider: Provider, fileUri: string) {
@@ -430,7 +441,7 @@ export class ClashViewModel {
     }
     let result = await this.socketProxy.upLoadProvider(provider, fileUri)
     if (result && result != ""){
-      ClashViewModel.promptAction.showToast({message: provider.name + ":" + result})
+      ClashViewModel.toast({message: provider.name + ":" + result})
     }
   }
 
@@ -492,7 +503,7 @@ export class ClashViewModel {
       return groups
     } catch (e) {
       console.error(" 获取代理失败: ", e.stack)
-      ClashViewModel.promptAction.showToast({message: "获取代理失败: " + (e.message || e) + e.stack})
+      ClashViewModel.toast({message: "获取代理失败: " + (e.message || e) + e.stack})
     }
     return []
   }
@@ -532,7 +543,7 @@ export class ClashViewModel {
     await sleep(600)
     let result = await this.checkVpnVpnAbility(requestId)
     if (!result && restart) {
-      ClashViewModel.promptAction.showToast({message:"VpnAbility请求失败! 请重启应用"})
+      ClashViewModel.toast({message:"VpnAbility请求失败! 请重启应用"})
     }
     return result;
   }
@@ -563,7 +574,7 @@ export class ClashViewModel {
     } as UpdateConfigParams)
     if (result != ""){
       console.error(`[ClashLoad] 内核加载返回错误: ${result}`)
-      ClashViewModel.promptAction.showToast({message: result, duration: 3000 })
+      ClashViewModel.toast({message: result, duration: 3000 })
     } else {
       console.info(`[ClashLoad] 内核加载返回成功 profileId=${id}`)
     }
@@ -667,7 +678,7 @@ export class ClashViewModel {
     if (!loaded) {
       this.vpnStarted = false
       console.error('StartVpn: 核心配置未加载，取消启动隧道')
-      ClashViewModel.promptAction.showToast({ message: '核心配置未加载成功,请重新启动', duration: 3000 })
+      ClashViewModel.toast({ message: '核心配置未加载成功,请重新启动', duration: 3000 })
       cardManager.pushCartProxyMode(false, '核心配置未加载成功,请重新启动')
       EventHub.sendEvent(EventKey.StopedClash)
       EventHub.sendEvent(EventKey.StopedClashEntry)

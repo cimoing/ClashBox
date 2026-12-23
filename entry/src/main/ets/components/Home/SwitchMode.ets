@@ -7,6 +7,7 @@ import { customVibrator } from '../../common/utils/VibratorUtil';
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { HomeCardFontSize, HomeCardPadding, HomeCardSwitchModeBorderRadius } from '../../common/breakpoint/BreakPoint';
 import { font_primary } from '../Common/Common';
+import { cardManager } from '../../common/utils/CardManageUtil';
 
 @Component
 struct SwitchMode {
@@ -71,6 +72,8 @@ struct SwitchMode {
                     curve:Curve.Friction,
                   }, () => {
                     this.clashConfig.mode = n["v"]
+                    // 立即持久化并同步，保证卡片后台冷启动也使用最新模式。
+                    cardManager.setClashConfig(this.clashConfig)
                     this.switchTranslateY(i)
                     EventHub.sendEvent(EventKey.SwitchModeCard, n["v"])
                     if (this.uiConfig.isVibrate) {

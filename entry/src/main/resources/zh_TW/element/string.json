@@ -2085,10 +2085,6 @@
       "value": "隱藏至選單列"
     },
     {
-      "name": "SwitchProxyWidget1x2_display_name",
-      "value": "開關卡片"
-    },
-    {
       "name": "EntryFormAbility_desc",
       "value": "卡片生命週期描述"
     },
@@ -2097,36 +2093,28 @@
       "value": "卡片生命週期名"
     },
     {
-      "name": "SwitchProxyWidget1x2_desc",
-      "value": "卡片大小: 1×2"
-    },
-    {
-      "name": "SwitchProxyWidget2x2_display_name",
-      "value": "開關卡片"
-    },
-    {
-      "name": "SwitchProxyWidget2x2_desc",
-      "value": "卡片大小: 2×2"
-    },
-    {
-      "name": "CurrentNodeWidget2x2_desc",
-      "value": "卡片大小: 2×2"
-    },
-    {
-      "name": "IPAddressWidget2x2_desc",
-      "value": "卡片大小: 2×2"
-    },
-    {
-      "name": "IPAddressWidget2x2_display_name",
-      "value": "IP位址卡片"
-    },
-    {
-      "name": "CurrentNodeWidget2x2_display_name",
-      "value": "當前節點卡片"
-    },
-    {
       "name": "switch_proxy_title",
       "value": "VPN開關"
+    },
+    {
+      "name": "VpnSwitchWidget2x2_display_name",
+      "value": "VPN開關卡片"
+    },
+    {
+      "name": "VpnSwitchWidget2x2_desc",
+      "value": "顯示VPN狀態，點擊切換開啟/關閉"
+    },
+    {
+      "name": "vpn_card_mode_rule",
+      "value": "規則"
+    },
+    {
+      "name": "vpn_card_mode_global",
+      "value": "全局"
+    },
+    {
+      "name": "vpn_card_mode_direct",
+      "value": "直連"
     },
     {
       "name": "click",

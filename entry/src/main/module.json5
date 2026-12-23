@@ -119,7 +119,7 @@
           }
         ],
       },
-      /*{ TODO 暂时下线卡片
+      {
         "name": "EntryFormAbility",
         "srcEntry": "./ets/entryformability/EntryFormAbility.ets",
         "label": "$string:EntryFormAbility_label",
@@ -131,7 +131,7 @@
             "resource": "$profile:form_config"
           }
         ]
-      }*/
+      }
     ],
     // 指定路由映射json文件
     "routerMap": "$profile:route_map"

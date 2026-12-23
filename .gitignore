@@ -38,3 +38,6 @@ build-profile.signing.json5
 /proxy_core/meow/ohos-link/
 # build-ohos.ps1 在 SDK 路径含空格时创建的目录联接
 /proxy_core/meow/ohos-sdk/
+
+# JiuwenSwarm runtime file operation logs
+.agent_history/

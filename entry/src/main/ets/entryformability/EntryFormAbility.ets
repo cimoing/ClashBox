@@ -1,14 +1,21 @@
 import { formBindingData, FormExtensionAbility, formInfo } from '@kit.FormKit';
 import { Want } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { cardManager } from '../common/utils/CardManageUtil';
+import { ClashConfig } from 'proxy_core';
 
 export default class EntryFormAbility extends FormExtensionAbility {
   /** @description 卡片添加生命周期 */
   onAddForm(want: Want) {
     // Called to return a FormBindingData object.
     const formId = want.parameters![formInfo.FormParam.IDENTITY_KEY] as string;
+    cardManager.init(this.context)
+    // 首次渲染就恢复最后确认的开关状态和持久化的分流模式。
+    const clashConfig = AppStorage.get<ClashConfig>('clashConfig') ?? cardManager.getClashConfig()
     return formBindingData.createFormBindingData({
-      formId
+      formId,
+      proxyEnabled: cardManager.getProxyEnabled(),
+      mode: clashConfig?.mode ?? 'RULE'
     });
   }
 

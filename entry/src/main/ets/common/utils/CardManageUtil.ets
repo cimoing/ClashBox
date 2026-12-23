@@ -29,6 +29,7 @@ class CardManager {
   private selectedProxyNodeKey: string = 'selectedProxyNode'
   private appConfigKey: string = 'appConfig'
   private clashConfigKey: string = 'clashConfig'
+  private proxyEnabledKey: string = 'proxyEnabled'
 
   /** @description 初始化 */
   init(context: Context) {
@@ -53,6 +54,8 @@ class CardManager {
         this.store.putSync(this.formIdKey, list)
         this.store.flushSync()
       }
+      // 注册时立即同步真实状态，避免新卡片使用默认的关闭/规则状态。
+      this.pushCartProxyMode(this.getProxyEnabled())
     }
   }
 
@@ -69,16 +72,37 @@ class CardManager {
     }
   }
 
-  /** @description 推送代理状态到所有卡片 */
+  /** @description 获取最近一次已确认的代理状态，供卡片生命周期和异常回滚使用 */
+  getProxyEnabled(): boolean {
+    return (this.store?.getSync(this.proxyEnabledKey, false) as boolean | undefined) ?? false
+  }
+
+  /** @description 推送代理状态到所有卡片，并持久化供冷启动恢复 */
   pushCartProxyMode(proxyEnabled: boolean, tips: string = '') {
+    this.store?.putSync(this.proxyEnabledKey, proxyEnabled)
+    this.store?.flushSync()
+    // 后台冷启动时 AppStorage 可能尚未初始化，必须回退到持久化配置。
+    const clashConfig = AppStorage.get<ClashConfig>('clashConfig') ?? this.getClashConfig()
+    const mode = clashConfig?.mode ?? 'RULE'
     // 创建推送数据
     const data = formBindingData.createFormBindingData({
       proxyEnabled,
       loading: false,
       tips,
+      mode,
     })
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
+      formProvider.updateForm(formId, data)
+    })
+  }
+
+  /** @description 推送分流模式变化到所有卡片 */
+  pushCartProxyModeChange(mode: string) {
+    const data = formBindingData.createFormBindingData({
+      mode,
+    })
+    this.getCardIdList().forEach(formId => {
       formProvider.updateForm(formId, data)
     })
   }
@@ -206,6 +230,7 @@ class CardManager {
       newConfig = clashConfig
       this.store.putSync(this.clashConfigKey, newConfig)
       this.store.flushSync()
+      this.pushCartProxyModeChange(newConfig.mode ?? 'RULE')
     }
   }
 }

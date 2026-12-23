@@ -172,7 +172,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   // 热启动
-  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam) {
+  async onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam) {
     this.getShareData(want, true);
 
     // 从want中获取传入的链接信息
@@ -262,15 +262,8 @@ export default class EntryAbility extends UIAbility {
         Xb_Global.WidthBp = widthBp
         data.on('windowSizeChange', this.onWindowSizeChange)
 
-        // 卡片初始化过就无须再次初始化
-        if (!this.clashCoreInitialized) {
-          await ClashViewModel.init(this.context, this.uiContext.getPromptAction()!)
-        }
-
-        // 卡片初始化过就无须再次初始化
-        if (!this.clashCoreInitialized) {
-          await this.ClashCoreInit();
-        }
+        // 核心初始化（与卡片/快捷方式触发的初始化互斥）
+        await this.ensureCoreReady()
 
         // 卡片初始化过打开应用获取一次代理节点
         if (this.cardCoreInitialized) {
@@ -427,7 +420,12 @@ export default class EntryAbility extends UIAbility {
         const obj = JSON.parse(indata.readString()) as object
         const proxyActionType = obj['proxyActionType'] as ProxyActionType
 
-        this.CardClashCoreEvent(proxyActionType)
+        this.CardClashCoreEvent(proxyActionType).catch((error: Error) => {
+          hilog.error(0x0000, 'EntryAbility', 'Card operation failed: %{public}s',
+            error?.message ?? JSON.stringify(error));
+          // 初始化、RPC 或启停失败都必须解除 loading，并恢复到最后确认的状态。
+          cardManager.pushCartProxyMode(cardManager.getProxyEnabled(), '操作失败，请重试')
+        })
 
         return null
       })
@@ -522,12 +520,11 @@ export default class EntryAbility extends UIAbility {
   /** @description 卡片Clash核心触发事件 */
   private async CardClashCoreEvent(proxyActionType: ProxyActionType): Promise<void> {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'CardClashCoreEvent');
-    // 初始化核心
-    if (!this.clashCoreInitialized) {
-      await ClashViewModel.init(this.context, this.uiContext?.getPromptAction()!)
-      await this.ClashCoreInit()
+    // 后台初始化不依赖 UI；若由卡片完成核心初始化，打开应用时再刷新节点。
+    if (!this.uiContext) {
       this.cardCoreInitialized = true
     }
+    await this.ensureCoreReady();
 
     const flag = await ClashViewModel.vpnConfigIsLoad()
     if (!flag) {
@@ -561,6 +558,31 @@ export default class EntryAbility extends UIAbility {
     } else {
       cardManager.pushCartProxyMode(false, '请先选中一个节点')
       return
+    }
+  }
+
+  /** @description 核心初始化互斥；卡片后台拉起时不依赖 WindowStage 或 Toast。 */
+  private coreInitMutex: Promise<void> | undefined = undefined
+
+  private async ensureCoreReady(): Promise<void> {
+    if (this.clashCoreInitialized) {
+      return
+    }
+    if (this.coreInitMutex) {
+      await this.coreInitMutex
+      return
+    }
+    this.coreInitMutex = (async () => {
+      if (!this.clashCoreInitialized) {
+        await ClashViewModel.init(this.context, this.uiContext?.getPromptAction())
+        await this.ClashCoreInit()
+        this.clashCoreInitialized = true
+      }
+    })()
+    try {
+      await this.coreInitMutex
+    } finally {
+      this.coreInitMutex = undefined
     }
   }
 

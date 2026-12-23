@@ -2093,40 +2093,28 @@
       "value": "Card lifecycle name"
     },
     {
-      "name": "SwitchProxyWidget1x2_desc",
-      "value": "Card Size: 1×2"
-    },
-    {
-      "name": "SwitchProxyWidget1x2_display_name",
-      "value": "Switch Card"
-    },
-    {
-      "name": "SwitchProxyWidget2x2_display_name",
-      "value": "Switch Card"
-    },
-    {
-      "name": "SwitchProxyWidget2x2_desc",
-      "value": "Card Size: 2×2"
-    },
-    {
-      "name": "CurrentNodeWidget2x2_desc",
-      "value": "Card Size: 2×2"
-    },
-    {
-      "name": "IPAddressWidget2x2_desc",
-      "value": "Card Size: 2×2"
-    },
-    {
-      "name": "CurrentNodeWidget2x2_display_name",
-      "value": "Current Node Card"
-    },
-    {
-      "name": "IPAddressWidget2x2_display_name",
-      "value": "IP Address Card"
-    },
-    {
       "name": "switch_proxy_title",
       "value": "VPN Switch"
+    },
+    {
+      "name": "VpnSwitchWidget2x2_display_name",
+      "value": "VPN Switch Card"
+    },
+    {
+      "name": "VpnSwitchWidget2x2_desc",
+      "value": "Shows VPN status, tap the switch to toggle on/off"
+    },
+    {
+      "name": "vpn_card_mode_rule",
+      "value": "Rule"
+    },
+    {
+      "name": "vpn_card_mode_global",
+      "value": "Global"
+    },
+    {
+      "name": "vpn_card_mode_direct",
+      "value": "Direct"
     },
     {
       "name": "click",
