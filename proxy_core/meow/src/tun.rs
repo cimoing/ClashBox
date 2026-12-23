@@ -8,21 +8,23 @@ use futures::{SinkExt, StreamExt};
 use lwip::NetStack;
 use meow_common::{ConnType, Metadata, Network};
 use meow_dns::DnsServer;
+use meow_tunnel::statistics::ConnectionInfo;
 use meow_tunnel::udp::UdpSession;
+use meow_tunnel::Statistics;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::os::unix::io::RawFd;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[path = "../meow-rs/crates/meow-listener/src/sniffer_quic.rs"]
 mod sniffer_quic;
 use tokio::io::unix::AsyncFd;
 use tokio::io::{AsyncReadExt, Interest};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{mpsc, Notify, Semaphore};
 use tokio::task::JoinHandle;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -42,6 +44,40 @@ const QUIC_SNIFF_PACKETS: usize = 4;
 const QUIC_SNIFF_TIMEOUT: Duration = Duration::from_millis(300);
 const UDP_FLOW_IDLE: Duration = Duration::from_secs(60);
 const STOP_WAIT: Duration = Duration::from_secs(2);
+
+/// UDP dials that may run at the same time. Each one parks a runtime thread
+/// until the VPN side has protected its socket, so an unbounded count of
+/// concurrent dials (one per datagram of a burst) exhausts the process.
+const MAX_CONCURRENT_UDP_DIALS: usize = 16;
+
+static UDP_DIAL_PERMITS: OnceLock<Semaphore> = OnceLock::new();
+
+fn udp_dial_permits() -> &'static Semaphore {
+    UDP_DIAL_PERMITS.get_or_init(|| Semaphore::new(MAX_CONCURRENT_UDP_DIALS))
+}
+
+/// Per-flow gates for UDP dials, keyed by the flow the app sent from.
+/// Datagrams of one flow are handled one at a time until the flow has a
+/// session, so a burst dials once instead of once per datagram.
+static FLOW_LOCKS: OnceLock<Mutex<HashMap<(IpAddr, SocketAddr), Arc<tokio::sync::Mutex<()>>>>> =
+    OnceLock::new();
+
+fn flow_locks(
+) -> &'static Mutex<HashMap<(IpAddr, SocketAddr), Arc<tokio::sync::Mutex<()>>>> {
+    FLOW_LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn flow_lock(key: (IpAddr, SocketAddr)) -> Arc<tokio::sync::Mutex<()>> {
+    Arc::clone(flow_locks().lock().entry(key).or_default())
+}
+
+/// Forget a flow's gate once nobody waits for it.
+fn release_flow_lock(key: (IpAddr, SocketAddr)) {
+    let mut locks = flow_locks().lock();
+    if locks.get(&key).is_some_and(|lock| Arc::strong_count(lock) == 1) {
+        locks.remove(&key);
+    }
+}
 
 pub fn start(fd: i32) -> Result<(), String> {
     if fd < 0 {
@@ -67,6 +103,10 @@ pub fn start(fd: i32) -> Result<(), String> {
     ACTIVE.store(true, Ordering::SeqCst);
     *OWNED_FD.lock() = Some(owned);
     crate::hilog::info(&format!("tun start fd={fd} owned={owned} gen={generation}"));
+    // Nothing of the previous VPN session may outlive it: its sockets were
+    // protected for an interface that no longer exists.
+    engine::reset_flows();
+    flow_locks().lock().clear();
     let handle = crate::runtime().spawn(async move {
         if let Err(err) = run(owned).await {
             crate::hilog::error(&format!("tun loop ended: {err}"));
@@ -105,6 +145,10 @@ fn stop_locked() {
         unsafe { libc::close(owned) };
     }
     ACTIVE.store(false, Ordering::SeqCst);
+    // Apps reuse their source ports once the VPN is back, so every session
+    // keyed by the old ports has to go now.
+    engine::reset_flows();
+    flow_locks().lock().clear();
     engine::mark_stopped();
 }
 
@@ -297,7 +341,65 @@ async fn dispatch_tcp(stream: &mut lwip::TcpStream, src: SocketAddr, dst: Socket
         metadata.sniff_host,
         prefix.len()
     ));
-    meow_tunnel::tcp::handle_tcp_stream(tunnel.inner(), stream, metadata, &mut prefix).await;
+    let inner = tunnel.inner();
+    // The kernel drops a connection from its table as soon as it ends, and
+    // offers no close hook. A watcher looks the flow up while it lives; when
+    // the relay returns, the entry it found is filed as a finished request.
+    let tracked: Arc<OnceLock<ConnectionInfo>> = Arc::new(OnceLock::new());
+    let watcher = tokio::spawn(watch_tracked(
+        Arc::clone(&inner.stats),
+        src.ip(),
+        src.port(),
+        Arc::clone(&tracked),
+    ));
+    meow_tunnel::tcp::handle_tcp_stream(inner, stream, metadata, &mut prefix).await;
+    watcher.abort();
+    file_request(tracked.get().cloned());
+}
+
+/// Look up the flow's record in the live connection table. The kernel only
+/// registers a connection once its routing has been decided, so the first
+/// polls may come too early.
+async fn watch_tracked(
+    stats: Arc<Statistics>,
+    ip: IpAddr,
+    port: u16,
+    slot: Arc<OnceLock<ConnectionInfo>>,
+) {
+    // Poll tightly at first to catch short-lived flows before they leave the
+    // live table, then back off while a dial may still be in progress.
+    let mut step = 0usize;
+    loop {
+        tokio::time::sleep(if step < 10 {
+            Duration::from_millis(10)
+        } else {
+            Duration::from_millis(100)
+        })
+        .await;
+        if let Some(info) = stats
+            .active_connections()
+            .into_iter()
+            .find(|info| info.metadata.src_ip == Some(ip) && info.metadata.src_port == port)
+        {
+            if slot.set(info).is_ok() {
+                return;
+            }
+        }
+        step += 1;
+        if step >= 110 {
+            return;
+        }
+    }
+}
+
+fn file_request(info: Option<ConnectionInfo>) {
+    let Some(info) = info else {
+        return;
+    };
+    match serde_json::to_value(&info) {
+        Ok(entry) => engine::remember_request(entry),
+        Err(err) => crate::hilog::warn(&format!("request record failed: {err}")),
+    }
 }
 
 async fn read_first_payload(stream: &mut lwip::TcpStream) -> io::Result<Vec<u8>> {
@@ -473,7 +575,25 @@ async fn dispatch_udp(
         return;
     };
     let key = (src, SocketAddr::new(resolved, metadata.dst_port));
+    // Datagrams of one flow are already serialized by run_udp_flow. The gate
+    // still covers a restart that recreates the same flow key, and the permit
+    // caps concurrent dials across flows so protect waits cannot exhaust the
+    // runtime.
+    let gate_key = (src.ip(), dst);
+    let gate = if inner.nat_table.get(&key).is_none() {
+        Some(flow_lock(gate_key).lock_owned().await)
+    } else {
+        None
+    };
+    let permit = if inner.nat_table.get(&key).is_none() {
+        Some(udp_dial_permits().acquire().await)
+    } else {
+        None
+    };
     meow_tunnel::udp::handle_udp(inner, &payload, src, metadata).await;
+    drop(permit);
+    drop(gate);
+    release_flow_lock(gate_key);
     let Some(session) = inner.nat_table.get(&key).map(|entry| Arc::clone(entry.value())) else {
         return;
     };
@@ -488,7 +608,30 @@ async fn dispatch_udp(
         map.insert(key, Arc::clone(&session));
     }
     let readers_done = Arc::clone(&readers);
+    let stats = Arc::clone(&inner.stats);
     tokio::spawn(async move {
+        // The session's record is filed as a finished request once the
+        // session closes; see `dispatch_tcp`.
+        let tracked: Arc<OnceLock<ConnectionInfo>> = Arc::new(OnceLock::new());
+        let found = stats.active_connections().into_iter().find(|info| {
+            info.metadata.network == Network::Udp
+                && info.metadata.src_ip == Some(src.ip())
+                && info.metadata.src_port == src.port()
+        });
+        let mut watcher = None;
+        match found {
+            Some(info) => {
+                let _ = tracked.set(info);
+            }
+            None => {
+                watcher = Some(tokio::spawn(watch_tracked(
+                    stats,
+                    src.ip(),
+                    src.port(),
+                    Arc::clone(&tracked),
+                )));
+            }
+        }
         let mut buf = vec![0u8; 65535];
         while let Ok((n, _)) = session.conn.read_packet(&mut buf).await {
             session.touch();
@@ -500,6 +643,10 @@ async fn dispatch_udp(
                 break;
             }
         }
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
+        file_request(tracked.get().cloned());
         readers_done.lock().remove(&key);
     });
 }

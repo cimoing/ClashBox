@@ -124,13 +124,21 @@ fn start_clash(mut stream: UnixStream, req: RpcRequest) {
 }
 
 fn observe_logs(mut stream: UnixStream, req: RpcRequest) {
-    let line = engine::log_line("info", "meow-rs log observer attached");
-    let _ = write_result(&mut stream, req.key, req.method, &line, "");
-    let mut sink = [0u8; 8];
+    let mut events = crate::hilog::subscribe();
+    let line = engine::log_line("info", "meow-rs log observer attached", engine::now_ms() as u64);
+    if write_result(&mut stream, req.key, req.method, &line, "").is_err() {
+        return;
+    }
     loop {
-        match stream.read(&mut sink) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+        let event = match events.blocking_recv() {
+            Ok(event) => event,
+            // The observer fell behind and missed some lines; the newest ones follow.
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        };
+        let line = engine::log_line(event.level, &event.payload, event.time);
+        if write_result(&mut stream, req.key, req.method, &line, "").is_err() {
+            break;
         }
     }
 }
@@ -159,7 +167,7 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
         }
         11 => {
             engine::close_connections();
-            String::new()
+            "[]".to_string()
         }
         12 => engine::load_request(&param_str(req, 0)),
         14 => {
@@ -177,8 +185,11 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
         // downloadConfig return empty and VpnConfigInited report runtime.
         17 => String::new(), // getCountryCode
         18 => String::new(), // updateGeoData
-        20 => "[]".to_string(), // getRequestList
-        21 => String::new(), // clearRequestList
+        20 => engine::requests_json(),
+        21 => {
+            engine::clear_requests();
+            String::new()
+        }
         24 => engine::vpn_options_json(),
         25 => match engine::set_option_state(&param_str(req, 0)) {
             Ok(()) => String::new(),
