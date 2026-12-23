@@ -122,6 +122,8 @@ struct Home {
   @StorageProp('topRectHeight') topRectHeight: number = 0
   // 当前触摸序号
   @State currentTouchIndex: number = 0
+  // 防止等待初始化期间重复点击开关
+  private isSwitching: boolean = false
 
   // 代理启动持续的时间
   @StorageProp('proxyStartingDuration') proxyStartingDuration: string = ''
@@ -454,31 +456,53 @@ struct Home {
     EventHub.off(EventKey.SwitchModeCard)
   }
 
+  /**
+   * 等待应用与内核初始化完成后，再校验配置与节点是否可用。
+   * 冷启动时 configList / proxyGroups 都是异步填充的，直接判断会误报 start_prompt。
+   */
+  private async waitForProxyReady(): Promise<boolean> {
+    const groups = await ClashViewModel.waitForProxyGroups('HomePage-switchProxyMode')
+    if (groups.length > 0) {
+      this.proxyGroups.empty()
+      this.proxyGroups.pushData(groups.filter((item) => item.hidden !== true))
+      this.proxyGroups.refresh()
+    }
+    return this.proxyGroups.totalCount() > 0
+  }
+
   /** @description 切换代理状态 */
   async switchProxyMode() {
-    if (this.configList.length === 0 || this.proxyGroups.totalCount() === 0) {
-      if (this.uiConfig.isVibrate) {
-        customVibrator.vibratorTriggerOfHapticClockTimer()
-      }
-      // 配置页没有数据，或者代理节点未加载
-      Xb_ToastUtil.showToast({message: $r('app.string.start_prompt')})
-      // vpn小钥匙可能卡死，关闭vpn小钥匙
-      await ClashViewModel.StopVpn()
-    } else {
-      this.proxyEnabled = !this.proxyEnabled
-      hilog.info(0xA002, this.componentName, `主页按钮点击后 代理启动按钮状态：${this.proxyEnabled}`)
-      if (this.proxyEnabled) {
-        const started = await ClashViewModel.StartVpn()
-        if (!started) {
-          this.proxyEnabled = false
+    if (this.isSwitching) {
+      return
+    }
+    this.isSwitching = true
+    try {
+      if (!(await this.waitForProxyReady())) {
+        if (this.uiConfig.isVibrate) {
+          customVibrator.vibratorTriggerOfHapticClockTimer()
         }
-      } else {
-        console.log(`Home BackgroundDownService Clash已经停止`)
+        // 配置页没有数据，或者代理节点未加载
+        Xb_ToastUtil.showToast({message: $r('app.string.start_prompt')})
+        // vpn小钥匙可能卡死，关闭vpn小钥匙
         await ClashViewModel.StopVpn()
+      } else {
+        this.proxyEnabled = !this.proxyEnabled
+        hilog.info(0xA002, this.componentName, `主页按钮点击后 代理启动按钮状态：${this.proxyEnabled}`)
+        if (this.proxyEnabled) {
+          const started = await ClashViewModel.StartVpn()
+          if (!started) {
+            this.proxyEnabled = false
+          }
+        } else {
+          console.log(`Home BackgroundDownService Clash已经停止`)
+          await ClashViewModel.StopVpn()
+        }
+        if (this.uiConfig.isVibrate) {
+          customVibrator.vibratorTriggerOfHapticClockTimer()
+        }
       }
-      if (this.uiConfig.isVibrate) {
-        customVibrator.vibratorTriggerOfHapticClockTimer()
-      }
+    } finally {
+      this.isSwitching = false
     }
   }
 

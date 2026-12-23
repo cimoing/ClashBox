@@ -295,7 +295,8 @@ struct OfflineDetail {
 
 
   aboutToAppear(): void {
-    this.offline = ClashViewModel.socketProxy.offlineTime.reverse()
+    // slice() 避免 reverse() 原地修改 @Trace offlineTime 的时序
+    this.offline = ClashViewModel.socketProxy.offlineTime.slice().reverse()
   }
 
   build() {

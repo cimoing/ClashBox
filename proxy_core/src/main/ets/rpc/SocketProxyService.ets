@@ -72,6 +72,17 @@ export class SocketProxyService implements IClashManager {
     return Date.now() < this.networkChangeGraceUntil
   }
 
+  /** 记录一次核心离线恢复，只保留最近 10 分钟 / 最多 20 条，避免长运行无界增长 */
+  recordOffline(): number {
+    const now = Date.now()
+    this.offlineTime = this.offlineTime.filter((t: number) => now - t < 10 * 60 * 1000)
+    this.offlineTime.push(now)
+    if (this.offlineTime.length > 20) {
+      this.offlineTime = this.offlineTime.slice(-20)
+    }
+    return this.offlineTime.length
+  }
+
   /** 恢复流程结束后清掉僵死 sock 快速失败窗口，允许重新探测 */
   clearIpcRefusedCooldown(): void {
     resetIpcRefusedCooldown()

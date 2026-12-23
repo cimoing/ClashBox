@@ -26,14 +26,7 @@ export class SocketStubService {
       // 清理上次进程残留的 socket 文件(强杀/异常退出时 onDestroy 未执行)，
       // 避免 startIpc bind 失败或 UI 侧误判就绪后连接被拒(connection refused)
       for (let path of [socketPath, goPath]) {
-        try {
-          if (await fileIo.access(path)) {
-            await fileIo.unlink(path)
-            console.log("SocketStubService 清理残留 socket 文件: " + path)
-          }
-        } catch (e) {
-          console.warn(`SocketStubService 清理残留 socket 文件失败: ${path} ${e.message}`)
-        }
+        await this.removeIfExists(path)
       }
       startIpc(goPath)
       await this.server.listen({ address: socketPath})
@@ -52,17 +45,8 @@ export class SocketStubService {
     } catch (e) {
       console.error("socket failure", e.message)
       // 启动失败也清理残留文件, 避免下一次 startService 同样被旧文件阻塞
-      try {
-        const socketPath = this.vpnService.context.filesDir + '/ClashBox.sock'
-        const goPath = this.vpnService.context.filesDir + '/clash_go.sock'
-        for (let path of [socketPath, goPath]) {
-          if (await fileIo.access(path)) {
-            await fileIo.unlink(path)
-          }
-        }
-      } catch (cleanErr) {
-        console.warn(`SocketStubService 失败后清理 socket 文件异常: ${cleanErr.message}`)
-      }
+      await this.removeIfExists(this.vpnService.context.filesDir + '/ClashBox.sock')
+      await this.removeIfExists(this.vpnService.context.filesDir + '/clash_go.sock')
     }
   }
   async lockVpn(local: number) {
@@ -76,28 +60,63 @@ export class SocketStubService {
   stopVpn(){
     this.vpnService.stopVpn()
   }
-  async destroy(){
-    this.clientPool.forEach((client) => {
-      try {
-        client.off("message")
-      } catch (_) {}
-      try {
-        client.off("close")
-      } catch (_) {}
-      setTimeout(() => {
-        client.close().catch(() => {})
-      }, 50)
-    })
-    this.clientPool.clear()
-    this.server.off('connect')
-    this.vpnService.stopVpn()
-    const socketPath = this.vpnService.context.filesDir + '/ClashBox.sock'
-    const goPath = this.vpnService.context.filesDir + '/clash_go.sock'
-    let lockPath = this.vpnService.context.filesDir + '/vpn_ipc.lock';
-    for (let path of [socketPath, goPath, lockPath]){
+  /**
+   * 删除单个文件，文件不存在或 access/unlink 之间被其他路径删除时只告警，
+   * 避免 onDestroy 清理阶段因 ENOENT 抛出未捕获异常导致 :vpn 进程崩溃。
+   */
+  private async removeIfExists(path: string): Promise<void> {
+    try {
       if (await fileIo.access(path)) {
         await fileIo.unlink(path)
+        console.log("SocketStubService 清理残留文件: " + path)
       }
+    } catch (e) {
+      console.warn(`SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
+    }
+  }
+  /** onDestroy 不 await 异步清理，进程可能先被回收；同步删除保证锁文件与 socket 在回调返回前清理完毕。 */
+  private removeIfExistsSync(path: string): void {
+    try {
+      if (fileIo.accessSync(path, fileIo.AccessModeType.EXIST)) {
+        fileIo.unlinkSync(path)
+        console.log("SocketStubService 清理残留文件: " + path)
+      }
+    } catch (e) {
+      console.warn(`SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
+    }
+  }
+  async destroy(){
+    try {
+      this.clientPool.forEach((client) => {
+        try {
+          client.off("message")
+        } catch (_) {}
+        try {
+          client.off("close")
+        } catch (_) {}
+        setTimeout(() => {
+          client.close().catch(() => {})
+        }, 50)
+      })
+      this.clientPool.clear()
+      try {
+        this.server.off('connect')
+      } catch (e) {
+        console.warn(`SocketStubService destroy off connect failed: ${(e as Error).message}`)
+      }
+      try {
+        this.vpnService.stopVpn()
+      } catch (e) {
+        console.warn(`SocketStubService destroy stopVpn failed: ${(e as Error).message}`)
+      }
+      const socketPath = this.vpnService.context.filesDir + '/ClashBox.sock'
+      const goPath = this.vpnService.context.filesDir + '/clash_go.sock'
+      const lockPath = this.vpnService.context.filesDir + '/vpn_ipc.lock'
+      for (let path of [socketPath, goPath, lockPath]) {
+        this.removeIfExistsSync(path)
+      }
+    } catch (e) {
+      console.error(`SocketStubService destroy failed: ${(e as Error).message}`)
     }
   }
 }

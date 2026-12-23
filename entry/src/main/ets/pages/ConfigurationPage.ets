@@ -210,7 +210,7 @@ struct ConfigurationPage {
                             .width(25).height(25)
                             .transition(customAnimationUtil.isOpacity(this.uiConfig))
                         }
-                        Radio({ value: 'radio' + index, group: 'configGroup'})
+                        Radio({ value: item.configId, group: 'configGroup'})
                           .checked(item.configId === this.appConfig.currentProfileId)
                           .radioStyle({
                             checkedBackgroundColor: this.icon_emphasize,
@@ -286,7 +286,7 @@ struct ConfigurationPage {
                     onWillDismiss: false,
                     autoCancel: false
                   })
-                }, /*(item: ConfigData) => item.configId*/) // TODO 这id明明挺唯一的说
+                }, (item: ConfigData) => item.configId)
               }
               .zIndex(3)
               .width('100%')
@@ -719,10 +719,27 @@ struct ConfigurationPage {
     return HorizontalAlign.End
   }
 
+  /**
+   * 将 currentRadioConfigData 对齐到 appConfig.currentProfileId 对应的最新 ConfigData。
+   * 列表刷新、选中项变化、页面出现时都要调用，避免持有过期对象或 NewConfigData('new')。
+   */
+  private syncCurrentRadio(): ConfigData | undefined {
+    const selected = this.configList.find((data: ConfigData) => data.configId === this.appConfig.currentProfileId)
+    this.currentRadioConfigData = selected ?? NewConfigData
+    return selected
+  }
+
+  /** 内核加载失败时恢复之前的选中配置，避免 radio 指向未加载成功的配置 */
+  private rollbackProfileSelection(id: string | undefined, name: string | undefined): void {
+    this.appConfig.currentProfileId = id
+    this.appConfig.currentProfileName = name
+    this.syncCurrentRadio()
+  }
+
   async aboutToAppear(): Promise<void> {
     hilog.info(0xC000, componentName, `#aboutToAppear executed`)
     // 初始化当前选中项数据
-    this.currentRadioConfigData = this.configList.find((data: ConfigData) => data.configId === this.appConfig.currentProfileId) ?? NewConfigData
+    this.syncCurrentRadio()
     // 初始化分享工具
     Xb_Share.inputInfo(this.getUIContext())
     // 注册打开添加配置弹窗事件
@@ -743,8 +760,13 @@ struct ConfigurationPage {
 
   async onIndexChange() {
     if (this.configList.length !== 0 && this.tabCurrentPage === 2) {
-      await ClashViewModel.updateProfileConfig(null)
-      Xb_ToastUtil.showToast({ message: '更新所有配置成功' })
+      const result = await ClashViewModel.updateProfileConfig(null)
+      if (result.failed > 0) {
+        const detail = result.errors[0] ?? ''
+        Xb_ToastUtil.showToast({ message: `更新完成：成功 ${result.success}，失败 ${result.failed}${detail ? '，' + detail : ''}` })
+      } else {
+        Xb_ToastUtil.showToast({ message: '更新所有配置成功' })
+      }
     }
   }
 
@@ -761,17 +783,26 @@ struct ConfigurationPage {
     }, () => {
       this.isLoading = true;
     })
+    const previousProfileId = this.appConfig.currentProfileId
+    const previousProfileName = this.appConfig.currentProfileName
+    // ClashViewModel.loadConfig 从 appConfig.currentProfileId 读取目标，必须先写入；加载失败时回滚选中态。
     this.appConfig.currentProfileName = item.configName
     this.appConfig.currentProfileId = item.configId
     try {
       if (needUpdated && !item.disableUpdate) {
-        ClashViewModel.updateProfileConfig(item.configId)
+        // 必须等订阅下载并写入 config.yaml 后再让内核加载，否则内核会读到不存在的文件。
+        await ClashViewModel.updateProfileConfig(item.configId)
       }
       await ClashViewModel.socketProxy.reset()
       const loaded = await ClashViewModel.loadConfig(false, '配置页-加载')
       console.info(`[ClashLoad] 配置页加载结束 name=${item.configName} id=${item.configId} loaded=${loaded}`)
       hilog.info(0xC011, componentName, `EditConfig #loadConfig#更新并加载完成 configName is [${item.configName}] loaded=${loaded}`)
+      if (!loaded) {
+        console.error(`[ClashLoad] 配置页加载失败，回滚选中态 name=${item.configName} id=${item.configId}`)
+        this.rollbackProfileSelection(previousProfileId, previousProfileName)
+      }
     } catch (e) {
+      this.rollbackProfileSelection(previousProfileId, previousProfileName)
       console.debug("loadConfigList", e.message, JSON.stringify(e))
       console.error(`[ClashLoad] 配置页加载异常 name=${item.configName} err=${e.message} text=${String(e)}`)
       Xb_ToastUtil.showToast({message: `${getResourceString($r('app.string.failed_load_config'), this)}` + (e.message || e), duration: 3000 })
@@ -788,6 +819,8 @@ struct ConfigurationPage {
 
   async onConfigListChange() {
     hilog.info(0xC011, componentName, `EditConfig #onConfigListChange#配置列表长度: [${this.configList.length}]`)
+    // 列表每次从数据库重建后，重新绑定当前选中项对象，避免 Refresh 时使用过期数据
+    this.syncCurrentRadio()
     if (!this.uiConfig.isFirstImportConfig || this.isClearData) {
       hilog.info(0xC011, componentName, `EditConfig #onConfigListChange#设置数据清除: [${this.isClearData}]`)
       this.isClearData = false
@@ -857,21 +890,40 @@ struct ConfigurationPage {
   /**更新配置*/
   private async updateConfig(configId?: string): Promise<void> {
     Xb_ToastUtil.showToast({message: $r('app.string.updating_config')})
-    this.loadConfig(this.currentRadioConfigData, !this.currentRadioConfigData.disableUpdate)
-    if (configId) {
+    // 使开关点击时不触发转场动画
+    this.isON.toggleAnim = true
+    try {
+      if (configId) {
+        await ClashViewModel.updateProfileConfig(configId)
+        hilog.info(0xC012, componentName, `#updateConfig#更新配置{单个}: configUrl is [${this.currentTouchConfigData.configUrl}], configId is [${this.currentTouchConfigData.configId}]`)
+      } else {
+        hilog.info(0xC012, componentName, `#updateConfig#更新配置{所有}`)
+        const result = await ClashViewModel.updateProfileConfig(null)
+        if (result.failed > 0) {
+          const detail = result.errors[0] ?? ''
+          Xb_ToastUtil.showToast({ message: `${getResourceString($r('app.string.update_failed'), this)}: ${result.failed} 项失败${detail ? '，' + detail : ''}` })
+        } else {
+          Xb_ToastUtil.showToast({ message: $r('app.string.updated_success_config') })
+        }
+      }
+      // 订阅落盘后重载当前真正选中的配置，避免内核读到尚未生成的文件；
+      // 绝不能用可能过期的 currentRadioConfigData('new') 覆盖 appConfig.currentProfileId。
+      const selectedId = this.appConfig.currentProfileId
+      let target: ConfigData | undefined = this.configList.find((data: ConfigData) => data.configId === selectedId)
+      if (!target && this.currentRadioConfigData.configId === selectedId) {
+        target = this.currentRadioConfigData
+      }
+      if (target) {
+        await this.loadConfig(target, false)
+      } else {
+        hilog.warn(0xC012, componentName, `#updateConfig#刷新后未找到有效选中配置 id=${selectedId}，跳过内核重载以免清空选中状态`)
+      }
+    } catch (e) {
+      const message = (e as Error)?.message ?? String(e)
+      hilog.error(0xC012, componentName, `#updateConfig#更新配置失败 configId=${configId ?? 'all'} err=${message}`)
+      Xb_ToastUtil.showToast({ message: `${getResourceString($r('app.string.update_failed'), this)}: ${message}` })
+    } finally {
       this.isRefreshing = false
-      // 使开关点击时不触发转场动画
-      this.isON.toggleAnim = true
-      await ClashViewModel.updateProfileConfig(configId)
-      hilog.info(0xC012, componentName, `#updateConfig#更新配置{单个}: configUrl is [${this.currentTouchConfigData.configUrl}], configId is [${this.currentTouchConfigData.configId}]`)
-
-    } else {
-      // 使开关点击时不触发转场动画
-      this.isON.toggleAnim = true
-      hilog.info(0xC012, componentName, `#updateConfig#更新配置{所有}`)
-      await ClashViewModel.updateProfileConfig(null)
-      this.isRefreshing = false
-      Xb_ToastUtil.showToast({message: $r('app.string.updated_success_config')})
     }
   }
 
@@ -1022,10 +1074,16 @@ struct ConfigurationPage {
   /**删除配置*/
   private async deleteConfig(): Promise<void> {
     hilog.info(0xC016, componentName, `#deleteConfig#删除配置: configName is [${this.currentTouchConfigData.configName}]`)
-    await ClashViewModel.deleteProfile(this.currentTouchConfigData.configId)
+    const deletedId = this.currentTouchConfigData.configId
+    await ClashViewModel.deleteProfile(deletedId)
     this.appConfig.currentProxyName = undefined
-    this.appConfig.currentProfileName = undefined
-    this.favoriteProfiles.delete(this.currentTouchConfigData.configId)
+    // 删除的正是当前选中配置时，需要同步清空选中 id，避免残留悬空 id
+    if (this.appConfig.currentProfileId === deletedId) {
+      this.appConfig.currentProfileId = undefined
+      this.appConfig.currentProfileName = undefined
+      this.currentRadioConfigData = NewConfigData
+    }
+    this.favoriteProfiles.delete(deletedId)
     // 加载配置
     EventHub.sendEvent(EventKey.FetchProfile)
     Xb_ToastUtil.showToast({ message: `${getResourceString($r('app.string.configuration_deleted'), this)}💔` })
@@ -1035,6 +1093,8 @@ struct ConfigurationPage {
    * @description 监听选中的配置项变化
    */
   async onChangeConfig() {
+    // 主页「收藏配置」等外部路径也会修改 appConfig.currentProfileId，这里同步刷新页内选中对象
+    this.syncCurrentRadio()
     // 选中项变更重新监听分享
     try {
       Xb_Share.immersiveDisablingListening('all')

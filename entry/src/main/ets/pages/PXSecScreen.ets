@@ -57,6 +57,8 @@ export struct PXSecScreen{
   @State translateX: number | string = '-100%'
   @State isTabSelect: boolean = false
   @State tabsIconScale: number = 1
+  // 防止等待初始化期间重复点击开关
+  private isSwitching: boolean = false
 
   build() {
     Stack() {
@@ -204,28 +206,43 @@ export struct PXSecScreen{
                 .clip(true)
                 .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
                 .onClick(async (event: ClickEvent) => {
-                  if(this.configList.length === 0 || this.proxyGroups.totalCount() === 0) {
-                    if (this.uiConfig.isVibrate) {
-                      customVibrator.vibratorTriggerOfHapticClockTimer()
+                  if (this.isSwitching) {
+                    return
+                  }
+                  this.isSwitching = true
+                  try {
+                    const groups = await ClashViewModel.waitForProxyGroups('PXSecScreen-SwitchProxy')
+                    if (groups.length > 0) {
+                      this.proxyGroups.empty()
+                      this.proxyGroups.pushData(groups.filter((item) => item.hidden !== true))
+                      this.proxyGroups.refresh()
                     }
-                    // 配置页没有数据，或者代理节点未加载
-                    Xb_ToastUtil.showToast({ message: $r('app.string.start_prompt') })
-                    // vpn小钥匙可能卡死，关闭vpn小钥匙
-                    await ClashViewModel.StopVpn()
-                  } else {
-                    hilog.info(0xFF00, 'StartProxy', `#WindowChange#Timer PX外屏点击事件`)
-                    this.proxyEnabled = !this.proxyEnabled
-                    if (this.proxyEnabled) {
-                      const started = await ClashViewModel.StartVpn()
-                      if (!started) {
-                        this.proxyEnabled = false
+                    // 与主页一致：以本地已加载的代理组为准，避免冷启动时 waitForProxyGroups 尚未就绪就误判失败
+                    if (this.proxyGroups.totalCount() === 0) {
+                      if (this.uiConfig.isVibrate) {
+                        customVibrator.vibratorTriggerOfHapticClockTimer()
                       }
-                    } else {
+                      // 配置页没有数据，或者代理节点未加载
+                      Xb_ToastUtil.showToast({ message: $r('app.string.start_prompt') })
+                      // vpn小钥匙可能卡死，关闭vpn小钥匙
                       await ClashViewModel.StopVpn()
+                    } else {
+                      hilog.info(0xFF00, 'StartProxy', `#WindowChange#Timer PX外屏点击事件`)
+                      this.proxyEnabled = !this.proxyEnabled
+                      if (this.proxyEnabled) {
+                        const started = await ClashViewModel.StartVpn()
+                        if (!started) {
+                          this.proxyEnabled = false
+                        }
+                      } else {
+                        await ClashViewModel.StopVpn()
+                      }
+                      if (this.uiConfig.isVibrate) {
+                        customVibrator.vibratorTriggerOfHapticClockTimer()
+                      }
                     }
-                    if (this.uiConfig.isVibrate) {
-                      customVibrator.vibratorTriggerOfHapticClockTimer()
-                    }
+                  } finally {
+                    this.isSwitching = false
                   }
                 })
                 // 悬浮按钮 END

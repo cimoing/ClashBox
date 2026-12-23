@@ -1,5 +1,5 @@
 import fs from '@ohos.file.fs';
-import { getProfileDir, getProfilePath, getProfilesPath } from './appPath';
+import { getHome, getProfileDir, getProfilePath, getProfilesPath } from './appPath';
 import { Context } from '@kit.AbilityKit';
 import { ProxyGroup, ProxyType, SubscriptionInfo } from './models/Common';
 import { JSON, taskpool, util } from '@kit.ArkTS';
@@ -28,6 +28,30 @@ export function generateUUID() {
 }
 
 let utf8e = new util.TextEncoder()
+
+/** 订阅更新串行队列：下拉刷新与后台自动更新共用，避免并发争抢临时文件和内核校验。 */
+let profileUpdateQueue: Promise<void> = Promise.resolve()
+
+export function serializeProfileUpdate<T>(task: () => Promise<T>): Promise<T> {
+  const result = profileUpdateQueue.then(() => task(), () => task())
+  profileUpdateQueue = result.then(() => undefined, () => undefined)
+  return result
+}
+
+/** 订阅临时目录：置于 home 下，UI 与 VPN 扩展进程共享；不依赖系统 tempDir 与新增模块导出。 */
+async function profileTempDir(context: Context | undefined): Promise<string> {
+  const dir = await getHome(context) + "/tmp"
+  if (!await fs.access(dir, fs.AccessModeType.EXIST)) {
+    try {
+      await fs.mkdir(dir)
+    } catch (e) {
+      if (!await fs.access(dir, fs.AccessModeType.EXIST)) {
+        throw e as Error
+      }
+    }
+  }
+  return dir
+}
 
 export class Profile {
   id: string
@@ -103,10 +127,15 @@ export class Profile {
   }
 
   async update(socketProxy: SocketProxyService, customRules: string[] = [], deleteRules: string[] = []): Promise<boolean> {
+    return await serializeProfileUpdate(() => this.updateOnce(socketProxy, customRules, deleteRules))
+  }
+
+  private async updateOnce(socketProxy: SocketProxyService, customRules: string[] = [], deleteRules: string[] = []): Promise<boolean> {
     console.debug(`[Profile] UpdateConfig this.url: ${this.url}`);
-    console.info(`[ClashLoad] UpdateConfig 开始 id=${this.id} name=${this.name} urlLen=${this.url.length} temp=${this.context?.tempDir}/temp.yaml`)
+    const tempDir = await profileTempDir(this.context)
+    const tempYamlPath = `${tempDir}/temp-${this.id}.yaml`;
+    console.info(`[ClashLoad] UpdateConfig 开始 id=${this.id} name=${this.name} urlLen=${this.url.length} temp=${tempYamlPath}`)
     const requestUa = this.globalUa ?? "clash-verge/v2.5.1";
-    const tempYamlPath = this.context?.tempDir + "/temp.yaml";
 
     const maxRetries = 2;
     let lastError: Error | null = null;
@@ -352,16 +381,21 @@ export class Profile {
     // 编码并写入临时文件
     let bytes = utf8e.encodeInto(finalStr);
     const filePath = await getProfilePath(this.context, this.id);
-    const tempPath = this.context!.tempDir + "/temp.config";
+    const tempPath = `${await profileTempDir(this.context)}/temp-${this.id}.config`;
     const temp = await fs.open(tempPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
     await fs.write(temp.fd, bytes.buffer);
     await fs.close(temp.fd);
 
     // 内核校验
     console.debug(`[Profile][VailTrace] before vailConfig t=${Date.now()} path=${tempPath}`);
-    let message = await vailConfig(tempPath);
+    let message = ""
+    try {
+      message = await vailConfig(tempPath);
+    } finally {
+      // 校验抛异常时也要清理临时文件，避免长期运行残留
+      try { await fs.unlink(tempPath); } catch (_) {}
+    }
     console.debug(`[Profile][VailTrace] after vailConfig t=${Date.now()} message=${message}`);
-    await fs.unlink(tempPath);
     if (message != "") {
       throw new Error(message);
     }
@@ -693,12 +727,16 @@ export class Profile {
       // 校验并落盘
       try {
         let bytes = utf8e.encodeInto(finalStr);
-        const tempPath = this.context!.tempDir + "/temp.config";
+        const tempPath = `${await profileTempDir(this.context)}/temp-${this.id}.config`;
         const temp = await fs.open(tempPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
         await fs.write(temp.fd, bytes.buffer);
         await fs.close(temp.fd);
-        let message = await vailConfig(tempPath);
-        await fs.unlink(tempPath);
+        let message = ""
+        try {
+          message = await vailConfig(tempPath);
+        } finally {
+          try { await fs.unlink(tempPath); } catch (_) {}
+        }
         if (message != "") throw new Error(message);
 
         const filePath = await getProfilePath(this.context, this.id);

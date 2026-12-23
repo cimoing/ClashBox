@@ -55,6 +55,8 @@ export default class EntryAbility extends UIAbility {
   private bundleInfo: BundleInfo = new BundleInfo()
   /** @description 卡片延迟定时器 */
   private cardDelayTimer: number = -1
+  /** @description 核心存活看门狗定时器，onDestroy 时必须清理，避免 Ability 重建后叠加多路重启 */
+  private coreWatchdogTimer: number = -1
   private subscriber: commonEventManager.CommonEventSubscriber | null = null;
   private windowLimits: window.WindowLimits = {
     minWidth: 1345,
@@ -81,7 +83,8 @@ export default class EntryAbility extends UIAbility {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'Ability onCreate');
     // 赋值临时储存want
     this.want = want
-    // 优先级最高-初始化内核
+    // 优先级最高-初始化内核；先挂上 context，供 ChangeCore 就绪检测使用
+    ClashViewModel.context = this.context
     await ClashViewModel.ChangeCore(undefined, false)
     // 卡片Id持久化管理 并 监听卡片事件
     cardManager.init(this.context)
@@ -346,6 +349,15 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'Ability onDestroy');
+    // 清理周期定时器，避免 Ability 重建后看门狗/卡片测速叠加
+    if (this.coreWatchdogTimer !== -1) {
+      clearInterval(this.coreWatchdogTimer)
+      this.coreWatchdogTimer = -1
+    }
+    if (this.cardDelayTimer !== -1) {
+      clearInterval(this.cardDelayTimer)
+      this.cardDelayTimer = -1
+    }
     this.saveConfigThePreferences()
     // 移除卡片监听事件
     this.unRegisterCardEvent()
@@ -432,7 +444,7 @@ export default class EntryAbility extends UIAbility {
 
       // 刷新节点状态
       this.callee.on('refreshState', (indata: rpc.MessageSequence) => {
-        clearTimeout(this.cardDelayTimer)
+        clearInterval(this.cardDelayTimer)
 
         const proxyNodeInfo = cardManager.getSelectedProxyNode()
         this.refreshState(proxyNodeInfo?.p ?? '')
@@ -464,7 +476,8 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate("appConfig", appConfig)
       cardManager.setAppConfig(appConfig)
     }
-    const coreReady = await ClashViewModel.ChangeCore(selectedCore);
+    // onCreate 已拉起 :vpn 并完成就绪校验；核心类型未变时直接复用，避免重复 stop/start。
+    const coreReady = await ClashViewModel.ensureCoreRunning(selectedCore);
     if (!coreReady) {
       throw new Error('VPN 核心启动失败')
     }
@@ -475,23 +488,23 @@ export default class EntryAbility extends UIAbility {
     });
     // 监测vpn服务是否被回收，并且重新启动。
     // 切网宽限期内跳过：网络切换会导致瞬时 RPC 失败，整段重启易触发 TUN/IPC 竞态崩溃。
-    setInterval(async () => {
+    this.coreWatchdogTimer = setInterval(async () => {
       if (ClashViewModel.socketProxy.isInNetworkChangeGrace()) {
         return
       }
-      if (ClashViewModel.isRestartingVpn()) {
+      if (ClashViewModel.isRestartingVpn() || ClashViewModel.isAutoRecoveryPaused()) {
         return
       }
       if (!ClashViewModel.socketProxy.active) {
         ClashViewModel.socketProxy.active = true;
-        ClashViewModel.socketProxy.offlineTime.push(Date.now());
+        const offlineCount = ClashViewModel.socketProxy.recordOffline();
         Xb_ToastUtil.showToast({
-          message: `核心恢复中(${ClashViewModel.socketProxy.offlineTime.length})...`
+          message: `核心恢复中(${offlineCount})...`
         });
         // let clashCore = AppStorage.get<AppConfig>("appConfig")?.clashCore;
         if (!this.isChangeCore) {
           const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
-          let result = await ClashViewModel.ChangeCore(recoverCore);
+          let result = await ClashViewModel.ChangeCore(recoverCore, true, true);
           if (result) {
             // 新进程 currentConfig 为空：无论 VPN 是否开启都要重新加载配置
             await ClashViewModel.restoreCoreAfterRestart('核心恢复');
@@ -506,8 +519,10 @@ export default class EntryAbility extends UIAbility {
 
     this.clashCoreInitialized = true
 
-    // 启动配置自动更新服务
-    await this.startConfigAutoUpdateService();
+    // 自动更新检查不阻塞首屏：延迟到后台执行，避免订阅下载拖慢配置初始化。
+    setTimeout(() => {
+      void this.startConfigAutoUpdateService()
+    }, 3000)
   }
 
   /** @description 启动配置自动更新服务 */
@@ -557,7 +572,7 @@ export default class EntryAbility extends UIAbility {
         }
       } else {
         await ClashViewModel.StopVpn()
-        clearTimeout(this.cardDelayTimer)
+        clearInterval(this.cardDelayTimer)
       }
       // if (this.uiConfig.isVibrate) {
       customVibrator.vibratorTriggerOfHapticClockTimer()
