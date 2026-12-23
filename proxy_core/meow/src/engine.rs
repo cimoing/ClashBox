@@ -7,7 +7,7 @@ use meow_tunnel::Tunnel;
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -226,6 +226,9 @@ async fn load_request_async(raw: &str) -> Result<(), String> {
     if let Some(url) = req.params.test_url.clone().filter(|u| !u.is_empty()) {
         STATE.lock().test_url = url;
     }
+    if let Some(level) = req.config.get("log-level").and_then(Value::as_str) {
+        crate::hilog::set_level(level);
+    }
     let path = profile_path(&req.profile_id);
     crate::hilog::info(&format!(
         "load profile_id={} path={} exists={}",
@@ -282,6 +285,10 @@ async fn apply_yaml(yaml: &str) -> Result<(), String> {
             crate::hilog::error(&format!("apply failed: {message}"));
             message
         })?;
+    // Mirror meow-app's config-load hook: health probes must honor the
+    // profile's `unified-delay`, otherwise they measure dial + handshakes
+    // instead of one warm round trip like mihomo.
+    meow_proxy::health::set_unified_delay(config.raw.unified_delay.unwrap_or(false));
     let tunnel = {
         let mut state = STATE.lock();
         if state.tunnel.is_none() {
@@ -492,6 +499,7 @@ pub fn close_connections() {
         tunnel.inner().stats.close_all_connections();
         tunnel.close_all_udp_sessions();
     }
+    clear_recent_connections();
 }
 
 pub fn close_connection(id: &str) {
@@ -501,16 +509,111 @@ pub fn close_connection(id: &str) {
 }
 
 pub fn connections_json() -> String {
-    let (up, down) = tunnel()
-        .map(|tunnel| tunnel.inner().stats.snapshot())
-        .unwrap_or((0, 0));
+    let Some(tunnel) = tunnel() else {
+        return empty_connections_json();
+    };
+    let stats = &tunnel.inner().stats;
+    let (up, down) = stats.snapshot();
+    let active = serde_json::to_value(stats.active_connections_view())
+        .ok()
+        .and_then(|v| match v {
+            Value::Array(items) => Some(items),
+            _ => None,
+        })
+        .unwrap_or_default();
+    // The app polls the connection page every 9 seconds, so short-lived flows
+    // would disappear before it sees them. Append recently closed flows too;
+    // the page deduplicates by `id + start` and sorts by `start`.
+    let mut seen = HashSet::new();
+    let mut connections = Vec::with_capacity(active.len() + MAX_RECENT_CONNECTIONS);
+    for entry in active {
+        seen.insert(connection_key(&entry));
+        connections.push(entry);
+    }
+    for entry in RECENT_CONNECTIONS.lock().iter().rev() {
+        if seen.insert(connection_key(entry)) {
+            connections.push(entry.clone());
+        }
+    }
     json!({
         "downloadTotal": down,
         "uploadTotal": up,
+        "connections": connections,
+        "memory": 0
+    })
+    .to_string()
+}
+
+fn connection_key(entry: &Value) -> String {
+    format!(
+        "{}{}",
+        entry.get("id").and_then(Value::as_str).unwrap_or(""),
+        entry.get("start").and_then(Value::as_str).unwrap_or("")
+    )
+}
+
+fn empty_connections_json() -> String {
+    json!({
+        "downloadTotal": 0,
+        "uploadTotal": 0,
         "connections": [],
         "memory": 0
     })
     .to_string()
+}
+
+/// Closed flows, newest last, capped like mihomo's request list.
+const MAX_REQUESTS: usize = 1000;
+const MAX_RECENT_CONNECTIONS: usize = 1000;
+
+static REQUESTS: Mutex<VecDeque<Value>> = Mutex::new(VecDeque::new());
+static RECENT_CONNECTIONS: Mutex<VecDeque<Value>> = Mutex::new(VecDeque::new());
+
+fn push_capped(queue: &mut VecDeque<Value>, entry: Value, cap: usize) {
+    if queue.len() >= cap {
+        queue.pop_front();
+    }
+    queue.push_back(entry);
+}
+
+/// File a finished connection so both the request page and the connection
+/// page can list it. The kernel only keeps live connections, so the TUN bridge
+/// reports each flow as it ends.
+pub fn remember_request(entry: Value) {
+    {
+        let mut requests = REQUESTS.lock();
+        push_capped(&mut requests, entry.clone(), MAX_REQUESTS);
+    }
+    let mut recent = RECENT_CONNECTIONS.lock();
+    push_capped(&mut recent, entry, MAX_RECENT_CONNECTIONS);
+}
+
+pub fn requests_json() -> String {
+    Value::Array(REQUESTS.lock().iter().cloned().collect()).to_string()
+}
+
+pub fn clear_requests() {
+    REQUESTS.lock().clear();
+}
+
+fn clear_recent_connections() {
+    RECENT_CONNECTIONS.lock().clear();
+}
+
+/// Drop every flow of the previous VPN session: TCP connections, UDP NAT
+/// sessions and the sockets they hold. Apps reuse source ports after the
+/// VPN restarts, so a stale session keyed by the same address and port would
+/// otherwise swallow the new flow's packets.
+pub fn reset_flows() {
+    if let Some(tunnel) = tunnel() {
+        let tcp = tunnel.inner().stats.close_all_connections_counted();
+        let udp = tunnel.close_all_udp_sessions();
+        if tcp > 0 || udp > 0 {
+            crate::hilog::info(&format!("reset flows tcp={tcp} udp={udp}"));
+        }
+    }
+    clear_requests();
+    clear_recent_connections();
 }
 
 pub fn providers_json() -> String {
@@ -582,7 +685,7 @@ fn ensure_geodata_file(home: &std::path::Path, dest_name: &str, sources: &[&str]
     crate::hilog::warn(&format!("geodata {dest_name} still missing after prepare"));
 }
 
-fn now_ms() -> u128 {
+pub fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -597,11 +700,14 @@ fn rfc3339(time: SystemTime) -> String {
     format!("{secs}")
 }
 
-pub fn log_line(level: &str, payload: &str) -> String {
+/// `time_ms` is when the line was produced, so that a slow observer still
+/// shows the right time. The log page treats `time` as whole seconds, like
+/// mihomo does.
+pub fn log_line(level: &str, payload: &str, time_ms: u64) -> String {
     json!({
         "logLevel": level,
         "payload": payload,
-        "time": now_ms() as u64
+        "time": time_ms / 1000
     })
     .to_string()
 }

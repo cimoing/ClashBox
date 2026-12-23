@@ -36,3 +36,5 @@ build-profile.signing.json5
 # meow-rs 交叉编译缓存
 /proxy_core/meow/target/
 /proxy_core/meow/ohos-link/
+# build-ohos.ps1 在 SDK 路径含空格时创建的目录联接
+/proxy_core/meow/ohos-sdk/
