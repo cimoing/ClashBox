@@ -33,6 +33,9 @@ import { ClashConfig, Tun, UpdateConfigParams } from '../models/ClashConfig';
 import { readFile, readFileUri, readText } from '../fileUtils';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
 import { getMeowWorkerThreads } from './MeowRuntimeConfig';
+import { Fd, VpnOptions } from './VpnIpcShared';
+
+export { AccessControl, Fd, VpnOptions, ParseProxyGroup } from './VpnIpcShared';
 
 /** Go SocketHook 等待 protect 的上限，见 lib_linux.go */
 const PROTECT_GO_WAIT_MS = 5000
@@ -40,29 +43,6 @@ const PROTECT_GO_WAIT_MS = 5000
 const PROTECT_RETRY_BUDGET_MS = 4000
 /** 等待进行中的 protect 结束，留出余量避免踩到 Go 超时后的 fd 复用窗口 */
 const PROTECT_SETTLE_WAIT_MS = 4800
-
-export interface AccessControl {
-  mode: string
-  acceptList: string[]
-  rejectList: string[]
-  isFilterSystemApp: boolean
-}
-export interface VpnOptions {
-  enable: boolean,
-  port: number,
-  ipv4Address: string,
-  ipv6Address: string,
-  ipv6?: boolean,
-  accessControl: AccessControl,
-  systemProxy: boolean,
-  allowBypass: boolean,
-  routeAddress: string[],
-  bypassDomain: string[],
-  dnsServerAddress: string,
-  /** 最大传输单元: 缺省 1400 */
-  mtu?: number,
-}
-
 
 export class MeowVpnService extends CommonVpnService {
   vpnConnection: vpnExtension.VpnConnection | undefined
@@ -391,67 +371,6 @@ export class MeowVpnService extends CommonVpnService {
   }
 }
 
-export interface Fd {
-  id: number
-  value: number
-}
-
-export function ParseProxyGroup(mode: ProxyMode, result: string): ProxyGroup[] {
-  if (result == null || result.length === 0)
-    return []
-  const map = JSON.parse(result) as Record<string, Record<string, string | string[] | boolean | number | undefined>>
-  const global = map[ProxyMode.Global]
-  let groupNames: string[] = (global?.["all"] as string[] | undefined) ?? []
-  if (mode == ProxyMode.Global) {
-    groupNames = ["GLOBAL", ...groupNames]
-  } else if (mode == ProxyMode.Rule) {
-    // keep groupNames as is
-  } else {
-    groupNames = []
-  }
-  groupNames = groupNames.filter(e => {
-    const proxy = map[e]
-    if (!proxy)
-      return false
-    return ["Selector", "URLTest", "Fallback", "LoadBalance", "Relay"].indexOf(proxy["type"] as string) > -1
-  })
-  const groupsRaw: (ProxyGroup | null)[] = groupNames.map((groupName) => {
-    const group = map[groupName];
-    if (!group) {
-      return null;
-    }
-    const rawAll = group["all"]
-    const allNames: string[] = Array.isArray(rawAll) ? rawAll as string[] : []
-    const proxies: Proxy[] = []
-    for (const n of allNames) {
-      const rawProxy = map[n];
-      if (!rawProxy) {
-        continue;
-      }
-      const proxyName = (rawProxy["name"] as string | undefined) ?? n;
-      const proxyType = (rawProxy["type"] as string | undefined) ?? "Reject";
-      proxies.push({
-        name: proxyName,
-        type: proxyType as ProxyType,
-        display: (rawProxy["display"] as string | undefined) ?? "",
-        id: rawProxy["id"] as string | undefined,
-        g: rawProxy["g"] as string | undefined,
-        icon: rawProxy["icon"] as string | undefined,
-        latency: rawProxy["latency"] as number | undefined,
-      })
-    }
-    return {
-      name: (group["name"] as string) ?? "",
-      now: (group["now"] as string) ?? "",
-      type: (group["type"] as ProxyType) ?? ProxyType.Reject,
-      display: (group["display"] as string) ?? "",
-      hidden: group["hidden"] == true,
-      icon: group["icon"] as string | undefined,
-      proxies: proxies
-    } as ProxyGroup
-  })
-  return groupsRaw.filter(g => g != null) as ProxyGroup[];
-}
 
 function closeVpnLocalSocket(client: socket.LocalSocket | undefined): void {
   if (client === undefined) {

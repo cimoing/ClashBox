@@ -1,6 +1,6 @@
 import {  VpnExtensionAbility } from '@kit.NetworkKit';
 import { Want } from '@kit.AbilityKit';
-import { SocketStubService } from 'proxy_core';
+import { SocketStubService } from 'proxy_core/src/main/ets/rpc/SocketStubService';
 
 export default class ClashVpnAbility extends VpnExtensionAbility {
 

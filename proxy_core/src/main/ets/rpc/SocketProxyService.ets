@@ -9,7 +9,7 @@ import  fs from  "@ohos.file.fs"
 import { fileIo, fileUri } from "@kit.CoreFileKit";
 import { UpdateConfigParams } from '../models/ClashConfig';
 import { queryCurrentIpInfo, flushHttpConnections } from '../Request';
-import { Fd, ParseProxyGroup, VpnOptions } from './MeowVpnService';
+import { ParseProxyGroup, VpnOptions } from './VpnIpcShared';
 import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
