@@ -5,7 +5,7 @@ import { hilog } from "@kit.PerformanceAnalysisKit";
 import ClashViewModel from "../../entryability/ClashViewModel";
 import { Profile, ProfileType } from "proxy_core";
 import { convertMillisecondsToTimeGap, DEFAULT_TIMEOUT } from "../entity/Constants";
-import { Xb_GetResourceString, Xb_NotificationUtils } from "xb_components";
+import { Xb_GetResourceString, Xb_NotificationUtils } from "../../xbcompat/Index";
 import { notificationManager } from "@kit.NotificationKit";
 
 /**

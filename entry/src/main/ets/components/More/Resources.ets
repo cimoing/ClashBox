@@ -14,7 +14,7 @@ import { EventHub, EventKey } from "../../common/EventHub"
 import { customAnimationUtil, isON } from "../../common/utils/Animation"
 import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoint"
 import { icon_primary } from "../Common/Common"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../xbcompat/Index"
 
 // 资源数据
 interface ResourcesData {

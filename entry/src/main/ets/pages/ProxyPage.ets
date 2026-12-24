@@ -27,7 +27,7 @@ import { TopBar } from '../components/Common/TopBar'
 import { getResourceString } from '../common/utils/ResourceStringUtil'
 import { RoundButton } from '../components/Common/RoundButton'
 import { cardManager } from '../common/utils/CardManageUtil'
-import { Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
+import { Xb_TabBarVertical, Xb_ToastUtil } from '../xbcompat/Index'
 
 
 // 定义日志组件名

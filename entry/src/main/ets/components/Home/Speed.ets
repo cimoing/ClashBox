@@ -13,7 +13,7 @@ import {
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { HomeCardPadding, HomeCardSpeedFontSize } from '../../common/breakpoint/BreakPoint';
 import { LengthMetrics } from '@kit.ArkUI';
-import { Xb_ResourceColorUtil } from 'xb_components';
+import { Xb_ResourceColorUtil } from '../../xbcompat/Index';
 import { getResourceString } from '../../common/utils/ResourceStringUtil';
 import { number2Time } from '../../common/utils/TimeConvertUtil';
 

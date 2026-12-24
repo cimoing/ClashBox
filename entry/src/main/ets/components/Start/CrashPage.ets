@@ -8,7 +8,7 @@ import { fileIo as fs, fileUri } from '@kit.CoreFileKit'
 import { customAnimationUtil } from '../../common/utils/Animation';
 import { UIConfig } from '../../entryability/AppState';
 import { AppContext } from '../../common/utils/AppContext';
-import { Xb_HandleMail } from 'xb_components/src/main/ets/utils/JumpTo';
+import { Xb_HandleMail } from '../../xbcompat/Index';
 import {
   crashExceptionMessage,
   crashExceptionName,

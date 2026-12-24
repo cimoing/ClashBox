@@ -26,7 +26,7 @@ import {
   Xb_KVdbUtil,
   Xb_PreferenceUtil,
   Xb_ToastUtil
-} from 'xb_components'
+} from '../../../xbcompat/Index'
 import { customAnimationUtil } from '../../../common/utils/Animation'
 import { EventHub, EventKey } from '../../../common/EventHub'
 import { AccessControlCompatibleMerger } from '../../../common/utils/AccessControlCompatibleUtil'

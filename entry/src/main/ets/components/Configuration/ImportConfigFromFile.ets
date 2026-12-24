@@ -20,7 +20,7 @@ import { getResourceString } from "../../common/utils/ResourceStringUtil"
 import { ConfigData } from "../../common/entity/PageArgumentEntity"
 import { UIConfig } from "../../entryability/AppState"
 import { customAnimationUtil } from "../../common/utils/Animation"
-import { EventHub } from "xb_components"
+import { EventHub } from "../../xbcompat/Index"
 
 
 

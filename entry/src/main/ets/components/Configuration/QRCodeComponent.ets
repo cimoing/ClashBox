@@ -8,7 +8,7 @@
  */
 
 import { photoAccessHelper } from "@kit.MediaLibraryKit"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../xbcompat/Index"
 import { image } from "@kit.ImageKit"
 import { fileIo as fs } from "@kit.CoreFileKit"
 import { hilog } from "@kit.PerformanceAnalysisKit"

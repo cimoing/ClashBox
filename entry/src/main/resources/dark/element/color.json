@@ -103,7 +103,26 @@
     {
       "name": "px_sec_screen_dot",
       "value": "#FF272728"
+    },
+    {
+      "name": "bind_sheet_list_background",
+      "value": "#26FFFFFF"
+    },
+    {
+      "name": "divider_light",
+      "value": "#0DFDFCFC"
+    },
+    {
+      "name": "emphasize",
+      "value": "#FF317AF7"
+    },
+    {
+      "name": "home_title_icon_background",
+      "value": "#26FFFFFF"
+    },
+    {
+      "name": "settings_list_background",
+      "value": "#1AFFFFFF"
     }
   ]
 }
-

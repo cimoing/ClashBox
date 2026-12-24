@@ -107,6 +107,30 @@
     {
       "name": "item_title_font",
       "value": "#E6000000"
+    },
+    {
+      "name": "bind_sheet_list_background",
+      "value": "#26FFFFFF"
+    },
+    {
+      "name": "divider_light",
+      "value": "#0D474141"
+    },
+    {
+      "name": "emphasize",
+      "value": "#FF317AF7"
+    },
+    {
+      "name": "home_title_icon_background",
+      "value": "#26131313"
+    },
+    {
+      "name": "settings_list_background",
+      "value": "#1A797070"
+    },
+    {
+      "name": "theme_color_main_ke_blue",
+      "value": "#1248ED"
     }
   ]
 }

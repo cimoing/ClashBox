@@ -1,0 +1,28 @@
+// 仅导出 ClashBox 主仓实际使用的符号，避免未使用组件/资源/so 进入构建图
+export { Xb_CapsuleButton, Xb_CircleButton } from './components/Xb_Button';
+export { Xb_UpdateLog } from './components/Xb_UpdateLog';
+export { TabStyle } from './entity/Common';
+export { Xb_GlobalContext } from './entity/GlobalContext';
+export { Xb_Global, Xb_UIConfig } from './entity/XbGlobal';
+export { Xb_AnimationStyle } from './utils/Animation';
+export { Xb_NotificationUtils } from './utils/AppNotificationService';
+export { CustomThemeName } from './utils/AppThemeManager';
+export { SmartAvoidance, Xb_AvoidanceManager } from './utils/AvoidManager';
+export { Xb_ChangeThemeColor } from './utils/ChangeThemeColorUtil';
+export { Xb_Copy } from './utils/ClipBoardUtil';
+export { Xb_ColorModeManager } from './utils/ColorModeManager';
+export { Xb_ColorUtils } from './utils/ColorUtils';
+export { Xb_DataSwitch } from './utils/DataSwitch';
+export { EventHub } from './utils/EventHub';
+export { Xb_FileUtils } from './utils/FileUtils';
+export { Xb_ImageUtils } from './utils/ImageUtils';
+export { Xb_GoToWeb, Xb_HandleMail, Xb_HandleMailto } from './utils/JumpTo';
+export { Xb_KVdbUtil } from './utils/KVdbUtil';
+export { Xb_PreferenceUtil } from './utils/PreferenceUtil';
+export { Xb_ResourceColorUtil } from './utils/ResourceColorUtil';
+export { Xb_GetResourceString } from './utils/ResourceStringUtil';
+export { ShareData, Xb_Share } from './utils/Share';
+export { StatusBarConfig, StatusBarIconResource, Xb_StatusBarUtils } from './utils/StatusBarUtils';
+export { Xb_ToastUtil } from './utils/ToastUtils';
+export { Xb_FloatTabBarAlignCenter, Xb_FloatTabBarAlignEnd, Xb_FloatTabBarAlignStart, Xb_FloatTabBarDirection, Xb_FloatTabBarPadding, Xb_TabBarVertical, Xb_TabIconFontSize, Xb_TabTitleFontSize } from './utils/breakpoint/BreakPoint';
+export { Xb_Studio } from './view/Xb_Studio';

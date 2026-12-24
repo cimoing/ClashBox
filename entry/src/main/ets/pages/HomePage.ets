@@ -46,8 +46,8 @@ import {
   NavigationListPadding,
   WindowHomeGridRowPadding } from '../common/breakpoint/BreakPoint'
 import { RoundButton } from '../components/Common/RoundButton'
-import { Xb_GetResourceString, Xb_ToastUtil } from 'xb_components'
-import { Xb_AnimationStyle } from 'xb_components'
+import { Xb_GetResourceString, Xb_ToastUtil } from '../xbcompat/Index'
+import { Xb_AnimationStyle } from '../xbcompat/Index'
 import { sortByCustomOrder } from '../common/utils/SortUtil'
 
 

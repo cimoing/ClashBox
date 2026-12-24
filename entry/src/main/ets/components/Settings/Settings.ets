@@ -25,7 +25,7 @@ import { PrivacyPolicy, UserAgreement } from "./AgreementPrivacyPage"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import { UpdateLog } from '../Start/UpdateLog';
 import { EventHub, EventKey } from '../../common/EventHub';
-import { Xb_ToastUtil } from 'xb_components';
+import { Xb_ToastUtil } from '../../xbcompat/Index';
 
 
 @Entry

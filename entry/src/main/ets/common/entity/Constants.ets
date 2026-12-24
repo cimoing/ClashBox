@@ -1,7 +1,7 @@
 import { ClashConfig, Dns, DnsEnhancedMode, LogLevel, RouteMode,
   Sniff,
   TunStack } from "proxy_core";
-import { CustomThemeName } from "xb_components/src/main/ets/utils/AppThemeManager";
+import { CustomThemeName } from "../../xbcompat/Index";
 import { AppConfig, AppState, copy, DEFAULT_DELAY_TEST_URL, normalizeDelayTestUrl } from "../../entryability/AppState";
 import { EventHub, EventKey } from "../EventHub";
 import { BreakpointState } from "../breakpoint/breakpointsystem";

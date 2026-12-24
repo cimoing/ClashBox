@@ -13,8 +13,8 @@ import { JSON } from '@kit.ArkTS'
 import { customAnimationUtil, isON } from '../../../common/utils/Animation'
 import { common } from '@kit.AbilityKit'
 import { PageMargin } from '../../../common/breakpoint/BreakPoint'
-import { Xb_ToastUtil } from 'xb_components'
-import { Xb_AnimationStyle } from 'xb_components'
+import { Xb_ToastUtil } from '../../../xbcompat/Index'
+import { Xb_AnimationStyle } from '../../../xbcompat/Index'
 
 @Component
 export struct ConfigList {

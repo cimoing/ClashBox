@@ -13,7 +13,7 @@ import { AppConfig, isEnd, UIConfig } from '../../entryability/AppState'
 import { customVibrator } from '../../common/utils/VibratorUtil'
 import { customAnimationUtil } from '../../common/utils/Animation'
 import { HomeCardFontSize, HomeCardPadding, TabContentTitleMargin } from '../../common/breakpoint/BreakPoint'
-import { Xb_GoToWeb } from 'xb_components/src/main/ets/utils/JumpTo'
+import { Xb_GoToWeb } from '../../xbcompat/Index'
 
 @Component
 struct Shortcuts {

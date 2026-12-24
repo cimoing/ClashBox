@@ -1,0 +1,72 @@
+
+export interface SettingsItem {
+  id: string
+  icon?: Resource
+  iconColor?: ResourceColor
+  menuIcon?: Resource
+  contentL: string | Resource
+  contentLColor?: ResourceColor
+  /** 标题后的小标签文案（如「在线」） */
+  tagText?: string
+  /** 小标签颜色（描边+文字同色） */
+  tagColor?: ResourceColor
+  contentSecL?: string | Resource
+  /** 副标题末尾的提示 symbol（点击可弹出 subtitleEndPopupMsg 气泡） */
+  subtitleEndIcon?: Resource
+  /** 副标题末尾 symbol 点击后展示的气泡说明 */
+  subtitleEndPopupMsg?: ResourceStr
+  contentR?: ResourceStr
+  rightStyle?: string
+  rightColor?: ResourceColor
+  onClick?: (d?:CustomDialogController | null) => void
+  menuSelect?: number | string
+  radioSelect?: string
+  toggleState?: boolean
+  menuList?: Array<MenuItem>
+}
+
+export interface SettingsGroup {
+  title?: ResourceStr
+  groupId?: string
+  items: SettingsItem[]
+}
+
+// 应用设置和串流设置切换
+export enum AppOrStreamSelect {
+  APP,
+  STREAM
+}
+
+// 应用设置list列表小标题选择
+export enum AppTitleSelect {
+  APPEARANCE = '外观',
+  MORE = '更多',
+  ABOUT = '关于'
+}
+
+
+// 右边可选择的组件
+export enum RightStyle {
+  MENU = 'Menu',
+  TOGGLE = 'Toggle',
+  DIALOG = 'Dialog',
+  JUMP = 'Jump',
+  TEXT = 'Text',
+  TEXTRIGHT = 'TEXTRIGHT', // 文本后有跳转箭头
+  RIGHTTEXT = 'RIGHTTEXT', // 文本后无跳转箭头
+  BUTTON = 'Button',
+  RADIO = 'Radio',
+  NONE = 'None',
+  SYMBOL = 'Symbol'
+}
+
+export interface MenuItem {
+  selectOption?: SelectOption
+  startIcon?: Resource
+  startMediaIcon?: Resource
+  startIconColor?: ResourceColor[]
+  endIcon?: Resource
+  itemName?: ResourceStr
+  itemValue?: string | number
+  onSelect?: () => void
+}

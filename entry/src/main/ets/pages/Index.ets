@@ -60,7 +60,7 @@ import {
 } from '../common/breakpoint/BreakPoint'
 import { WindowTopBar } from '../components/Common/TopBar'
 import { ImportConfigFromURL } from '../components/Configuration/ImportConfigFromURL'
-import { Xb_ChangeThemeColor } from 'xb_components/src/main/ets/utils/ChangeThemeColorUtil'
+import { Xb_ChangeThemeColor } from '../xbcompat/Index'
 import {
   StatusBarConfig,
   StatusBarIconResource,
@@ -78,13 +78,13 @@ import {
   Xb_TabBarVertical,
   Xb_TabIconFontSize,
   Xb_TabTitleFontSize
-} from 'xb_components'
-import { Xb_GoToWeb } from 'xb_components/src/main/ets/utils/JumpTo'
+} from '../xbcompat/Index'
+import { Xb_GoToWeb } from '../xbcompat/Index'
 import { notificationManager } from '@kit.NotificationKit'
 import { BusinessError } from '@kit.BasicServicesKit'
 import { cardManager } from '../common/utils/CardManageUtil'
 import { UpdateLog } from '../components/Start/UpdateLog'
-import { Xb_AnimationStyle } from 'xb_components';
+import { Xb_AnimationStyle } from '../xbcompat/Index';
 import { getJsonArrayType } from '../common/entity/utils';
 import { holdingHandleUtil } from '../common/utils/HoldingHandleUtil';
 import { sortByCustomOrder } from '../common/utils/SortUtil';

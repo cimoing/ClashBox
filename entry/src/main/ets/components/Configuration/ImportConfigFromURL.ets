@@ -20,7 +20,7 @@ import { common } from "@kit.AbilityKit"
 import ClashViewModel from "../../entryability/ClashViewModel"
 import { getResourceString } from "../../common/utils/ResourceStringUtil"
 import { UIConfig } from "../../entryability/AppState"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../xbcompat/Index"
 import ConfigAutoUpdateService from "../../common/utils/ConfigAutoUpdateService"
 
 

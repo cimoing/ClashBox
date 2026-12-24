@@ -26,7 +26,7 @@ import { PROXY_STARTED_DURATION_INIT_VALUE } from "../common/entity/Constants";
 import { Timer } from "../common/utils/HHmmssTimer";
 import { number2Time } from "../common/utils/TimeConvertUtil";
 import { picker } from "@kit.CoreFileKit"
-import { Xb_GetResourceString, Xb_ToastUtil } from "xb_components";
+import { Xb_GetResourceString, Xb_ToastUtil } from "../xbcompat/Index";
 import { accessControlRdb } from "../common/datasources/AccessControlRdb";
 import { copyFileInChunks } from "proxy_core/src/main/ets/fileUtils";
 import { BusinessError } from "@kit.BasicServicesKit";

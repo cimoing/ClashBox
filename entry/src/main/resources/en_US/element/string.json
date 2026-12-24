@@ -1638,7 +1638,7 @@
     },
     {
       "name": "uncollected_all_tip",
-      "value": "All favorites have been cancelled\uD83D\uDC94"
+      "value": "All favorites have been cancelled💔"
     },
     {
       "name": "backup_restore_subtitle",
@@ -2475,6 +2475,62 @@
     {
       "name": "worker_threads_invalid",
       "value": "Enter a whole number between 1 and 16"
+    },
+    {
+      "name": "xb_about_xb_studio",
+      "value": "About Xiaobai Studio"
+    },
+    {
+      "name": "xb_app",
+      "value": "App"
+    },
+    {
+      "name": "xb_close",
+      "value": "Close"
+    },
+    {
+      "name": "xb_contact1",
+      "value": "Official QQ Communication Group 1"
+    },
+    {
+      "name": "xb_contact2",
+      "value": "Official QQ Communication Group 2"
+    },
+    {
+      "name": "xb_designer",
+      "value": "designer"
+    },
+    {
+      "name": "xb_developer",
+      "value": "developer"
+    },
+    {
+      "name": "xb_introduce",
+      "value": "Xiaobai Studio is a private development team dedicated to the porting of HarmonyOS applications, with rich experience in adapting and porting HarmonyOS platforms. At present, team members have successfully launched multiple applications on the HarmonyOS app market, receiving high praise from users."
+    },
+    {
+      "name": "xb_member",
+      "value": "Members"
+    },
+    {
+      "name": "xb_open",
+      "value": "Open"
+    },
+    {
+      "name": "xb_planner",
+      "value": "planner"
+    },
+    {
+      "name": "xb_sponsor",
+      "value": "Sponsor us (AFDIAN)"
+    },
+    {
+      "name": "xb_sponsor_contact",
+      "value": "Sponsor And Contact"
+    },
+    {
+      "name": "xb_star_river_blue",
+      "value": "Star River Blue"
     }
   ]
 }

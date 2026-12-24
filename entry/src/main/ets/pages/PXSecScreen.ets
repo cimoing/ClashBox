@@ -15,7 +15,7 @@ import { hilog } from "@kit.PerformanceAnalysisKit"
 import { number2Time } from "../common/utils/TimeConvertUtil"
 import { getResourceString } from "../common/utils/ResourceStringUtil"
 import { HomeCardPadding } from "../common/breakpoint/BreakPoint"
-import { Xb_GetResourceString, Xb_ToastUtil } from "xb_components"
+import { Xb_GetResourceString, Xb_ToastUtil } from "../xbcompat/Index"
 import { ProxyGroupItemDataSource } from "../common/datasources/ProxyData"
 
 

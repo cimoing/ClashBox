@@ -16,7 +16,7 @@ import ClashViewModel from '../../entryability/ClashViewModel';
 import { PopTips, PopupBuilder } from '../Start/Popup';
 import { ListGutter, ProxyListLanes } from '../../common/breakpoint/BreakPoint';
 import { cardManager } from '../../common/utils/CardManageUtil';
-import { Xb_ToastUtil } from 'xb_components';
+import { Xb_ToastUtil } from '../../xbcompat/Index';
 
 // 组件名
 const componentName: string = 'ProxyPage'

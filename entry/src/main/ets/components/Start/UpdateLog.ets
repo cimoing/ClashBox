@@ -1,4 +1,4 @@
-import { Xb_GetResourceString, Xb_UpdateLog } from "xb_components"
+import { Xb_GetResourceString, Xb_UpdateLog } from "../../xbcompat/Index"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import { LIST_ITEM_HEIGHT, TCItemProp } from "../../common/entity/Constants"
 import { customAnimationUtil } from "../../common/utils/Animation"

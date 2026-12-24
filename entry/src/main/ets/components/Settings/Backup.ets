@@ -5,13 +5,13 @@ import {  UIConfig } from "../../entryability/AppState"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import BackupRestoreUtil, { BackupConfig } from '../../common/utils/BackupRestoreUtil';
-import { Xb_GetResourceString, Xb_KVdbUtil, Xb_ToastUtil } from "xb_components"
+import { Xb_GetResourceString, Xb_KVdbUtil, Xb_ToastUtil } from "../../xbcompat/Index"
 import { EventHub, EventKey } from "../../common/EventHub"
 // import { FileInfo, WebDavClient, WebDavConfig, WebDavManager } from "@ya520/webdav"
 import { WebDavManager } from "../../common/utils/webdav/manager"
 import { WebDavClient } from "../../common/utils/webdav/client"
 import { FileInfo, WebDavConfig } from "../../common/utils/webdav/config"
-import { Xb_AnimationStyle } from "xb_components"
+import { Xb_AnimationStyle } from "../../xbcompat/Index"
 
 
 @Component

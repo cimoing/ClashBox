@@ -41,7 +41,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { fileUri, fileIo as fs, picker } from '@kit.CoreFileKit'
 import { ShareData, Xb_GetResourceString,
   Xb_PreferenceUtil,
-  Xb_Share, Xb_TabBarVertical, Xb_ToastUtil } from 'xb_components'
+  Xb_Share, Xb_TabBarVertical, Xb_ToastUtil } from '../xbcompat/Index'
 import { QRCodeDialog } from '../components/Configuration/QRCodeComponent'
 import { JSON } from '@kit.ArkTS'
 

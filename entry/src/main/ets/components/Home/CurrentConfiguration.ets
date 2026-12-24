@@ -5,7 +5,7 @@ import { AppConfig, UIConfig } from "../../entryability/AppState"
 import { customVibrator } from "../../common/utils/VibratorUtil"
 import ClashViewModel from "../../entryability/ClashViewModel"
 import { HomeCardFontSize, HomeCardPadding, HomeCardProxyFontSize } from "../../common/breakpoint/BreakPoint"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../xbcompat/Index"
 
 @Component
 struct CurrentConfiguration {

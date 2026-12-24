@@ -27,7 +27,7 @@ import { StatusBarConfig, StatusBarIconResource,
   Xb_Global, Xb_KVdbUtil,
   Xb_StatusBarUtils,
   Xb_ToastUtil,
-  Xb_PreferenceUtil} from 'xb_components';
+  Xb_PreferenceUtil} from '../xbcompat/Index';
 import BackupRestoreUtil from '../common/utils/BackupRestoreUtil';
 import ConfigAutoUpdateService from '../common/utils/ConfigAutoUpdateService';
 import BuildProfile from 'BuildProfile';

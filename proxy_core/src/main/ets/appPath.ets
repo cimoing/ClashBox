@@ -1,7 +1,5 @@
 import { Context } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
-import { Xb_GlobalContext } from 'xb_components';
-
 const profilesDirectoryName = "/profiles";
 
 

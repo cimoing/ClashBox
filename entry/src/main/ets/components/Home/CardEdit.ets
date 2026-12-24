@@ -4,9 +4,9 @@ import { HomeCardItem, HomeCardList, HomeCards } from "../../common/entity/Const
 import { AppConfig, UIConfig } from "../../entryability/AppState"
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { TabContentTitleMargin } from "../../common/breakpoint/BreakPoint"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../xbcompat/Index"
 import { HomeCardInfo } from "../../common/entity/PageArgumentEntity"
-import { Xb_AnimationStyle } from "xb_components"
+import { Xb_AnimationStyle } from "../../xbcompat/Index"
 
 
 @Component

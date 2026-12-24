@@ -6,7 +6,7 @@ import {
   MIN_MEOW_WORKER_THREADS,
   normalizeMeowWorkerThreads,
 } from 'proxy_core'
-import { Xb_ToastUtil } from 'xb_components'
+import { Xb_ToastUtil } from '../../xbcompat/Index'
 import { customAnimationUtil } from "../../common/utils/Animation"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import ClashViewModel from "../../entryability/ClashViewModel"

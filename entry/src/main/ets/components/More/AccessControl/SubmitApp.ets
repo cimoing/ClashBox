@@ -1,6 +1,6 @@
 import { http } from '@kit.NetworkKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
-import { Xb_ToastUtil } from 'xb_components'
+import { Xb_ToastUtil } from '../../../xbcompat/Index'
 import { UIConfig } from '../../../entryability/AppState'
 import { customAnimationUtil } from '../../../common/utils/Animation'
 import { ItemRestriction, SegmentButton, SegmentButtonOptions, SegmentButtonTextItem } from '@kit.ArkUI'

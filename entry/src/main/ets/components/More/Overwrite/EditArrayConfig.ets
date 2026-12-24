@@ -12,7 +12,7 @@ import { customAnimationUtil } from "../../../common/utils/Animation"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { Sniff } from "proxy_core"
 import { PageMargin } from "../../../common/breakpoint/BreakPoint"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../../xbcompat/Index"
 
 export interface ArrayConfigParam{
   label?: string | ResourceStr

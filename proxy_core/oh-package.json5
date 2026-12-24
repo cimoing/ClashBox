@@ -6,7 +6,6 @@
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
-    "xb_components": "file:./../xb_components",
     "libmeow.so": "file:./meow/types/libmeow",
     "@devzeng/quickjs": "^0.1.0"
   },

@@ -1650,7 +1650,7 @@
     },
     {
       "name": "uncollected_all_tip",
-      "value": "已取消所有收藏\uD83D\uDC94"
+      "value": "已取消所有收藏💔"
     },
     {
       "name": "backup_restore_subtitle",
@@ -2475,6 +2475,62 @@
     {
       "name": "worker_threads_invalid",
       "value": "请输入 1 到 16 之间的整数"
+    },
+    {
+      "name": "xb_about_xb_studio",
+      "value": "关于小白工坊"
+    },
+    {
+      "name": "xb_app",
+      "value": "团队软件"
+    },
+    {
+      "name": "xb_close",
+      "value": "关闭"
+    },
+    {
+      "name": "xb_contact1",
+      "value": "官方QQ交流1群"
+    },
+    {
+      "name": "xb_contact2",
+      "value": "官方QQ交流2群"
+    },
+    {
+      "name": "xb_designer",
+      "value": "UI设计、图标设计"
+    },
+    {
+      "name": "xb_developer",
+      "value": "开发者"
+    },
+    {
+      "name": "xb_introduce",
+      "value": "小白工坊是一支专注于鸿蒙应用移植的个人组织的民间开发团队，拥有丰富的鸿蒙平台适配与移植经验。目前，团队成员已成功将多款应用上架至鸿蒙应用市场，深受用户好评。"
+    },
+    {
+      "name": "xb_member",
+      "value": "团队成员"
+    },
+    {
+      "name": "xb_open",
+      "value": "打开"
+    },
+    {
+      "name": "xb_planner",
+      "value": "统筹、规划"
+    },
+    {
+      "name": "xb_sponsor",
+      "value": "赞助我们(爱发电)"
+    },
+    {
+      "name": "xb_sponsor_contact",
+      "value": "赞助和联系方式"
+    },
+    {
+      "name": "xb_star_river_blue",
+      "value": "星河蓝"
     }
   ]
 }

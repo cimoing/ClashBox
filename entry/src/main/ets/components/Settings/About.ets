@@ -14,7 +14,7 @@ import { AboutListItemProp, BORDER_RADIUS_20,
   CollaboratorsListItemProp,
 } from "../../common/entity/Constants"
 import TopBuilder from "./TopBuilder"
-import { Xb_Studio, Xb_ToastUtil,} from "xb_components"
+import { Xb_Studio, Xb_ToastUtil,} from "../../xbcompat/Index"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import { LengthMetrics, PromptAction, SymbolGlyphModifier } from "@kit.ArkUI"
 import { AppConfig, isEnd, UIConfig } from "../../entryability/AppState"
@@ -26,8 +26,8 @@ import { getResourceString } from "../../common/utils/ResourceStringUtil"
 import { extractUpdateInfo, getUpdateInfo, UpdateInfo } from "../../common/utils/CheckUpdateUtil"
 import { PageMargin } from "../../common/breakpoint/BreakPoint"
 import { icon_primary } from '../Common/Common'
-import { Xb_GoToWeb, Xb_HandleMailto } from "xb_components/src/main/ets/utils/JumpTo"
-import { Xb_Copy } from "xb_components/src/main/ets/utils/ClipBoardUtil"
+import { Xb_GoToWeb, Xb_HandleMailto } from "../../xbcompat/Index"
+import { Xb_Copy } from "../../xbcompat/Index"
 
 @Component
 struct About {

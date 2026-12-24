@@ -8,8 +8,8 @@ import {
   Xb_TabBarVertical,
   Xb_TabIconFontSize,
   Xb_TabTitleFontSize
-} from 'xb_components'
-import { Xb_AnimationStyle } from 'xb_components'
+} from '../../xbcompat/Index'
+import { Xb_AnimationStyle } from '../../xbcompat/Index'
 import { FloatControlButton } from './FloatControlButton'
 import { FloatTabBarHeight } from '../../common/breakpoint/BreakPoint'
 

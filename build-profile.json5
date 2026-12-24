@@ -73,10 +73,6 @@
     {
       "name": "proxy_core",
       "srcPath": "./proxy_core",
-    },
-    {
-      "name": "xb_components",
-      "srcPath": "./xb_components"
     }
   ]
 }

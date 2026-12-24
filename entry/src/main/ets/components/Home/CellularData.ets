@@ -14,7 +14,7 @@ import { HomeCardCellularDataBarHeight,
   HomeCardCellularDataPadding,
   HomeCardPadding } from '../../common/breakpoint/BreakPoint'
 import { icon_primary } from '../Common/Common'
-import { Xb_DataSwitch } from 'xb_components'
+import { Xb_DataSwitch } from '../../xbcompat/Index'
 
 
 @Component

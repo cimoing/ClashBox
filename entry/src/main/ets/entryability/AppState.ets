@@ -15,8 +15,8 @@ import { resourcesBlankData, theResourcesData } from "../components/More/Resourc
 import ClashViewModel from "./ClashViewModel";
 import { bundleManager } from "@kit.AbilityKit";
 import { EventHub, EventKey } from "../common/EventHub";
-import { CustomThemeName } from "xb_components/src/main/ets/utils/AppThemeManager";
-import { TabStyle, Xb_PreferenceUtil } from "xb_components";
+import { CustomThemeName } from "../xbcompat/Index";
+import { TabStyle, Xb_PreferenceUtil } from "../xbcompat/Index";
 
 export enum ProxyGroupType {
   Tabs,

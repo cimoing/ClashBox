@@ -6,7 +6,7 @@ import { ButtonBuilder, font_primary, icon_primary } from "./Common";
 import { BusinessError } from "@kit.BasicServicesKit";
 import { calculateFontSizeLinear } from "../../common/utils/CalculateFontSizeUtil";
 import { common } from "@kit.AbilityKit";
-import { Xb_ToastUtil } from "xb_components";
+import { Xb_ToastUtil } from "../../xbcompat/Index";
 
 let theWindowClass: window.Window
 

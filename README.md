@@ -22,6 +22,6 @@ ClashBox 是一个 HarmonyOS NEXT（OpenHarmony）平台的代理软件，使用
 git submodule update --init --recursive
 ```
 
-`xb_components`、`proxy_core/meow/meow-rs` 为子模块。未执行上述命令时，这些目录可能为空，构建会失败。
+`proxy_core/meow/meow-rs` 为子模块。未执行上述命令时，该目录可能为空，构建会失败。
 
 Windows 若子模块源文件大量缺失，可先执行 `git config core.longpaths true` 后再 `git submodule update --init --force`。

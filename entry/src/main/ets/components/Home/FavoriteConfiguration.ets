@@ -9,7 +9,7 @@ import { EventHub, EventKey } from '../../common/EventHub'
 import { getResourceString } from '../../common/utils/ResourceStringUtil'
 import { HomeCardDeleteButtonSize, HomeCardFontSize, HomeCardPadding,
   HomeCardPartSmallFontSize } from '../../common/breakpoint/BreakPoint'
-import { Xb_ToastUtil } from 'xb_components'
+import { Xb_ToastUtil } from '../../xbcompat/Index'
 
 
 @Component

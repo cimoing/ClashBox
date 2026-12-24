@@ -17,7 +17,7 @@ import { HomeCardFontSize,
   HomeCardProxyFontSize,
   HomeCardSpeedFontSize,
   HomeCardTextMaxLines} from "../../common/breakpoint/BreakPoint"
-import { Xb_ToastUtil } from "xb_components"
+import { Xb_ToastUtil } from "../../xbcompat/Index"
 
 @Component
 struct ProxyINFO {

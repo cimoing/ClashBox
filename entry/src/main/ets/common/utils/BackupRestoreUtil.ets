@@ -1,5 +1,5 @@
 import { ClashConfig, Profile } from "proxy_core";
-import { Xb_FileUtils, Xb_GetResourceString, Xb_PreferenceUtil, Xb_ToastUtil } from "xb_components";
+import { Xb_FileUtils, Xb_GetResourceString, Xb_PreferenceUtil, Xb_ToastUtil } from "../../xbcompat/Index";
 import { AppConfig, UIConfig } from "../../entryability/AppState";
 import ClashViewModel from "../../entryability/ClashViewModel";
 import { filterStringsByBooleans } from "../entity/Constants";
