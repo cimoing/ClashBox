@@ -6,8 +6,7 @@
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
-    "libmeow.so": "file:./meow/types/libmeow",
-    "@devzeng/quickjs": "^0.1.0"
+    "libmeow.so": "file:./meow/types/libmeow"
   },
   "devDependencies": {},
   "dynamicDependencies": {}

@@ -383,8 +383,7 @@ export class Profile {
     raw: string | ArrayBuffer,
     vailConfig: (config: string) => Promise<string>,
     customRules: string[] = [],
-    deleteRules: string[] = [],
-    scriptContent: string = ""): Promise<Profile> {
+    deleteRules: string[] = []): Promise<Profile> {
     let rawStr: string;
     if (typeof raw == "string") {
       rawStr = raw;
@@ -406,7 +405,7 @@ export class Profile {
       for (const r of deleteRules) plainDeleteRules.push(r);
       const deleteRulesJsonStr = JSON.stringify(plainDeleteRules);
 
-      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, scriptContent, this.name ?? '', this.fixTlsFingerprint, this.yamlOverride);
+      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, this.name ?? '', this.fixTlsFingerprint, this.yamlOverride);
       try {
         finalStr = await taskpool.execute(injectTask) as string;
       } catch (e) {
@@ -444,7 +443,7 @@ export class Profile {
     return this;
   }
 
-  async saveByUri(uri: string, customRules: string[] = [], deleteRules: string[] = [], scriptContent: string = ""): Promise<Profile> {
+  async saveByUri(uri: string, customRules: string[] = [], deleteRules: string[] = []): Promise<Profile> {
     const filePath = await getProfilePath(this.context, this.id)
     try {
       const srcFile = await fs.open(uri, fs.OpenMode.READ_ONLY);
@@ -465,7 +464,7 @@ export class Profile {
       for (const r of deleteRules) plainDeleteRules.push(r);
       const deleteRulesJsonStr = JSON.stringify(plainDeleteRules);
 
-      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, scriptContent, this.name ?? '', this.fixTlsFingerprint, this.yamlOverride);
+      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, this.name ?? '', this.fixTlsFingerprint, this.yamlOverride);
       rawStr = await taskpool.execute(injectTask) as string;
 
       let bytes = utf8e.encodeInto(rawStr)
@@ -606,7 +605,7 @@ export class Profile {
 
       if (needsRepair) {
         console.info(`ProfileRepair: 开始修复配置 [${this.name}]`);
-        const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, '', this.name || '', this.fixTlsFingerprint, this.yamlOverride);
+        const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, this.name || '', this.fixTlsFingerprint, this.yamlOverride);
         const repairedStr = await taskpool.execute(injectTask) as string;
 
         const utf8e = new util.TextEncoder();
@@ -650,7 +649,7 @@ export class Profile {
 
       const rulesJsonStr = JSON.stringify(customRules);
       const deleteRulesJsonStr = JSON.stringify(deleteRules);
-      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, '', this.name || '', this.fixTlsFingerprint, this.yamlOverride);
+      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, this.name || '', this.fixTlsFingerprint, this.yamlOverride);
       const injectedStr = await taskpool.execute(injectTask) as string;
 
       const utf8e = new util.TextEncoder();
@@ -704,154 +703,10 @@ export class Profile {
     }
   }
 
-  /**
-   * 重新对当前配置文件执行指定的 JS 脚本并保存
-   * @param vailConfig 内核校验回调
-   * @param scriptContent 用户的 JS 脚本
-   * @param customRules 自定义规则
-   * @param deleteRules 需要删除的规则
-   * @returns 是否执行成功
-   */
-  async reapplyScript(
-    vailConfig: (config: string) => Promise<string>,
-    scriptContent: string = "",
-    customRules: string[] = [],
-    deleteRules: string[] = [],
-    yamlOverride: string = ""
-  ): Promise<boolean> {
-    const filePath = await getProfilePath(this.context, this.id);
-    // YAML 覆写参数同步到实例字段, 供后台注入链统一应用
-    this.yamlOverride = yamlOverride;
-    console.info(`[ScriptTest] Profile.reapplyScript 读取文件: ${filePath}`);
-
-    if (!await pathExists(filePath)) {
-      console.warn(`[ScriptTest] 文件不存在，跳过: ${filePath}`);
-      return false;
-    }
-    try {
-      const file = await fs.open(filePath, fs.OpenMode.READ_ONLY);
-      const stat = await fs.stat(file.fd);
-      const buffer = new ArrayBuffer(stat.size);
-      await fs.read(file.fd, buffer);
-      await fs.close(file.fd);
-
-      const decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
-      const rawStr = decoder.decodeToString(new Uint8Array(buffer));
-      console.info(`[ScriptTest] 原始 YAML 内容读取成功，长度: ${rawStr.length}`);
-
-      // 校验和落盘逻辑分离，先判断是否被修改
-      const plainRules: string[] = [];
-      for (const r of customRules) plainRules.push(r);
-      const rulesJsonStr = JSON.stringify(plainRules);
-      const plainDeleteRules: string[] = [];
-      for (const r of deleteRules) plainDeleteRules.push(r);
-      const deleteRulesJsonStr = JSON.stringify(plainDeleteRules);
-
-      // 在后台线程执行脚本和注入
-      const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, scriptContent, this.name ?? '', this.fixTlsFingerprint, this.yamlOverride);
-      let finalStr = await taskpool.execute(injectTask) as string;
-
-      // 如果脚本没修改配置，finalStr 和 rawStr 相同，直接返回成功，不备份不落盘
-      if (finalStr === rawStr) {
-        console.info(`[ScriptTest] 脚本未影响此配置 [${this.name}]，跳过保存`);
-        return true;
-      }
-
-      // 执行到此，说明配置已被脚本修改，此时备份原始纯净配置
-      await this.saveScriptBackup(rawStr);
-
-      // 校验并落盘
-      try {
-        let bytes = utf8e.encodeInto(finalStr);
-        const tempPath = `${await profileTempDir(this.context)}/temp-${this.id}.config`;
-        const temp = await fs.open(tempPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-        await fs.write(temp.fd, bytes.buffer);
-        await fs.close(temp.fd);
-        let message = ""
-        try {
-          message = await vailConfig(tempPath);
-        } finally {
-          try { await fs.unlink(tempPath); } catch (_) {}
-        }
-        if (message != "") throw new Error(message);
-
-        const filePath = await getProfilePath(this.context, this.id);
-        const file = await fs.open(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-        await fs.write(file.fd, bytes.buffer);
-        await fs.close(file.fd);
-        console.info(`[ScriptTest] 脚本修改已保存: [${this.name}]`);
-        return true;
-      } catch (e) {
-        console.error(`[ScriptTest] 脚本执行后校验失败:`, e);
-        return false;
-      }
-    } catch (e) {
-      console.error(`[ScriptTest] 配置变更失败:`, e);
-      return false;
-    }
-  }
-
   // 获取脚本备份文件的专属路径 (与 config.yaml 同目录)
   private async getScriptBackupPath(): Promise<string> {
     const dir = await getProfileDir(this.context, this.id);
     return `${dir}/config_script_backup.yaml`;
-  }
-
-  // 保存脚本备份 (仅在没有备份文件时才创建)
-  private async saveScriptBackup(rawStr: string) {
-    try {
-      const backupPath = await this.getScriptBackupPath();
-
-      // 如果备份文件已经存在，说明之前已经备份过原始配置，直接返回不覆盖
-      if (await pathExists(backupPath)) {
-        console.info(`[ScriptBackup] 备份文件已存在，保留原始纯净配置，不覆盖`);
-        return;
-      }
-
-      const bytes = utf8e.encodeInto(rawStr);
-      const file = await fs.open(backupPath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-      await fs.write(file.fd, bytes.buffer);
-      await fs.close(file.fd);
-      console.info(`[ScriptBackup] 首次执行脚本，原始配置备份成功: ${backupPath}`);
-    } catch (e) {
-      console.warn(`[ScriptBackup] 备份失败，不影响主流程:`, e);
-    }
-  }
-
-  // 恢复到脚本执行前的状态
-  async restoreScriptBackup(
-    vailConfig: (config: string) => Promise<string>,
-    customRules: string[] = [],
-    deleteRules: string[] = []
-  ): Promise<boolean> {
-    const backupPath = await this.getScriptBackupPath();
-    if (!await pathExists(backupPath)) {
-      console.warn(`[ScriptBackup] 没有找到备份文件，无法恢复: ${backupPath}`);
-      return false;
-    }
-
-    try {
-      console.info(`[ScriptBackup] 开始恢复配置 [${this.name}]`);
-      const file = await fs.open(backupPath, fs.OpenMode.READ_ONLY);
-      const stat = await fs.stat(file.fd);
-      const buffer = new ArrayBuffer(stat.size);
-      await fs.read(file.fd, buffer);
-      await fs.close(file.fd);
-
-      const decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
-      const rawStr = decoder.decodeToString(new Uint8Array(buffer));
-
-      // 传入空的 scriptContent，恢复到纯净状态并重新注入基础 DNS 规则
-      await this.save(rawStr, vailConfig, customRules, deleteRules, "");
-
-      // 恢复成功后，删除备份文件
-      await fs.unlink(backupPath);
-      console.info(`[ScriptBackup] 恢复成功并已清理备份文件`);
-      return true;
-    } catch (e) {
-      console.error(`[ScriptBackup] 恢复失败:`, e);
-      return false;
-    }
   }
 
   // 主动清理备份文件 (可在配置正常更新时调用)
@@ -946,16 +801,15 @@ function injectDnsInBackground(
   yamlContent: string,
   rulesJsonStr: string,
   deleteRulesJsonStr: string,
-  scriptContent: string = "",
   profileName: string = "",
   fixTlsFingerprint: boolean = true,
   yamlOverride: string = ""
 ): string {
   console.debug(`[Profile][InjectTrace] ENTER len=${yamlContent.length} t=${Date.now()}`);
   console.debug(`[Profile][ScriptTest] -> 后台任务开始执行 [${profileName}]`);
-  console.debug(`[Profile][ScriptTest] -> 接收到的 YAML 长度: ${yamlContent.length}, 脚本长度: ${scriptContent.length}`);
+  console.debug(`[Profile][ScriptTest] -> 接收到的 YAML 长度: ${yamlContent.length}`);
   try {
-    // ★ YAML 覆写: 后台任务开头先深度合并用户覆写片段, 再进行脚本/规则注入
+    // ★ YAML 覆写: 后台任务开头先深度合并用户覆写片段, 再进行规则注入
     if (yamlOverride && yamlOverride.trim() !== '') {
       yamlContent = YamlUtils.applyYamlOverride(yamlContent, yamlOverride)
     }
@@ -978,15 +832,13 @@ function injectDnsInBackground(
 
   try {
     const t0 = Date.now();
-    const result = YamlUtil.executeScriptAndInject(
+    const result = YamlUtil.processYaml(
       yamlContent,
-      scriptContent,
-      profileName,
       customRules,
       deleteRules,
       fixTlsFingerprint
     );
-    console.debug(`[Profile][InjectTrace] executeScriptAndInject done cost=${Date.now()-t0}ms outlen=${result.length}`);
+    console.debug(`[Profile][InjectTrace] processYaml done cost=${Date.now()-t0}ms outlen=${result.length}`);
     console.debug(`[Profile][ScriptTest] -> YamlUtils 处理完成，返回 YAML 长度: ${result.length}`);
     return result;
   } catch (e) {

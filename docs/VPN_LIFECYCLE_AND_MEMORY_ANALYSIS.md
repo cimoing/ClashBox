@@ -111,7 +111,8 @@
 | `resources/base` + `dark` + `resources.index` | 2.46 MB | 4.3% | `resources.index` 常驻（0.12 MB） |
 
 GEO 明细：`Country.mmdb` 7.30 MB、`GeoLite2-ASN.mmdb` 9.75 MB、`geosite.dat` 4.28 MB。
-`libs/arm64-v8a` 明细：`libmeow.so` 13.81 MB、`libc++_shared.so` 1.20 MB、`libquickjs.so` 1.00 MB、`libxb_components.so` 0.20 MB。
+`libs/arm64-v8a` 明细：`libmeow.so` 13.81 MB、`libc++_shared.so` 1.20 MB、`libxb_components.so` 0.20 MB（`libquickjs.so` 1.00 MB 已随无调用方的订阅脚本功能一并移除）。
+> 注意：`libmeow.so` 的 NEEDED 包含 `libc++_shared.so`（取自 OHOS NDK `native/llvm/lib/aarch64-linux-ohos/libc++_shared.so`），已放入 `proxy_core/libs/arm64-v8a/` 随仓打包；该库原先由 quickjs HAR 顺带带入 HAP，移除 QuickJS 后必须保留，否则 `:vpn` 进程无法加载 `libmeow.so`，表现为「VPN服务未启动」、代理页为空。
 
 > 关键结论：**HAP 体积 ≠ 运行时内存**。真正对常驻内存有决定性影响的是 `.so` 映射、GEO 索引、ArkTS 堆对象与缓存，而非 5 MB 的 rawfile 或 2.35 MB 的 sourceMaps。
 
@@ -137,7 +138,7 @@ GEO 明细：`Country.mmdb` 7.30 MB、`GeoLite2-ASN.mmdb` 9.75 MB、`geosite.dat
 
 | 动作 | 内存影响 |
 |---|---|
-| `ChangeCore` → `startVpnExtensionAbility` | 拉起 `:vpn` 进程，加载 `libmeow.so`（13.81 MB 映射，代码段按需调页）、`libc++_shared.so`、`libquickjs.so`、`libxb_components.so`；Lua/ArkTS 运行时初始化。 |
+| `ChangeCore` → `startVpnExtensionAbility` | 拉起 `:vpn` 进程，加载 `libmeow.so`（13.81 MB 映射，代码段按需调页）、`libc++_shared.so`、`libxb_components.so`；Lua/ArkTS 运行时初始化。（原 `libquickjs.so` 随订阅脚本功能移除，不再映射。） |
 | `MeowVpnService.init()` → `initClash(home, version, workers)` | 初始化 `mimalloc::MiMalloc`；`runtime()` 建 Tokio 多线程 runtime，**默认 4 worker，用户可配 1–16**（`lib.rs:25-27`、`MeowRuntimeConfig.ets`）。每个 worker 自带栈与 mimalloc 堆；`on_thread_park` 挂 `MemoryReclaimer` 调 `mi_collect(true)` 回收空闲页。 |
 | `ClashViewModel.init()` → `initGeoIp()` | 逐个校验 3 个 GEO 文件：`geoContentError` 读 64 B 头 + 128 KB 尾（短时）；缺失/损坏时用 `copyFileInChunks` 以 **1 MB 固定缓冲**从 `resourceDir` 复制到 `${home}`（`fileUtils.ts` `COPY_CHUNK_SIZE`）。**不会一次性把 22 MB 读进 ArkTS 堆**，但磁盘上 GEO 由 23.65 MB 放大为 ~47 MB（HAP 内副本 + home 副本），页缓存由内核按需回收。 |
 | `onWindowStageCreate` → `loadContent('pages/Index')` | 加载 `modules.abc`（6.24 MB 字节码映射）、`resources.index`（0.12 MB）、页面组件树与图片资源；`Xb_KVdbUtil` / 首选项 / `accessControlRdb` 初始化。 |
@@ -205,7 +206,8 @@ GEO 明细：`Country.mmdb` 7.30 MB、`GeoLite2-ASN.mmdb` 9.75 MB、`geosite.dat
 | **P2** | protect 突发 Promise/定时器风暴 | `MeowVpnService.ets:252-312` | 与 Rust 侧 `MAX_CONCURRENT_UDP_DIALS = 16` 对齐，在 ArkTS 侧对 `handleProtectMessage` 也加并发闸门；内核在 protect 5 s 超时后应放弃该次连接而非继续拨号。 |
 | **P2** | GEO 磁盘双副本 ~47 MB | `ClashViewModel.initGeoIp` | 若后续优化安装体积，可只随 HAP 携带一份，启动时首次按需下载/解包至 home；代价是首次启动变慢。 |
 | **P2** | `libs/x86_64` + `sourceMaps.map` 3.78 MB | HAP 打包 | Release 构建排除 Debug sourceMaps 与非目标 ABI（若不需要模拟器）。 |
-| **P2** | `libxb_components.so` / `libquickjs.so` | HAP 打包 | 主仓 0 调用 `libxb_components.so`；若无订阅脚本覆写需求可移除 QuickJS，减少映射与包体。 |
+| **已处理** | `libquickjs.so` | HAP 打包 | 无调用方的订阅 JS 脚本链路（`ScriptExecutor` / `executeScriptAndInject` / `reapplyScript` 等）已清理，`@devzeng/quickjs` 依赖移除，HAP 不再包含该库。 |
+| **P2** | `libxb_components.so` | HAP 打包 | 主仓 0 调用 `libxb_components.so`，可移除以减少映射与包体。 |
 
 ### 2.5 一句话总结
 
