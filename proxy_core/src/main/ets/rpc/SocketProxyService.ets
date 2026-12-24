@@ -22,6 +22,10 @@ interface TrafficInfo{
   up: number
   down: number
 }
+interface PendingQuery {
+  resolve: (value: boolean) => void
+  reject: (err: Error) => void
+}
 
 
 
@@ -42,6 +46,18 @@ export class SocketProxyService implements IClashManager {
    * 解决"运行中 VPN 进程崩溃/被回收后所有操作 connection refused 无法恢复"的问题。
    */
   onConnectionRefused?: () => void
+  /**
+   * queryVpnRunning 专用 ClashBox.sock 常驻长连接：
+   * 原 3s 状态轮询每次新建并 50ms 后 close LocalSocket，必现 NETSTACK recv errno 9；
+   * 服务端按 clientId 维护 EOF 会话缓冲，支持同一连接串行复用多个查询。
+   */
+  private querySocket: socket.LocalSocket | undefined = undefined
+  private querySocketConnecting: Promise<socket.LocalSocket> | undefined = undefined
+  private querySocketChain: Promise<void> = Promise.resolve()
+  private queryBuffer: string = ''
+  private queryDecoder: util.TextDecoder = new util.TextDecoder()
+  private queryTimerId: number | undefined = undefined
+  private queryPending: PendingQuery | undefined = undefined
 
   init(context: common.Context) {
     this.context = context
@@ -396,10 +412,145 @@ export class SocketProxyService implements IClashManager {
     let json = await this.sendMessageRequest(ClashRpcType.stopClash, [])
     return json as boolean
   }
-  /** 查询 :vpn 进程内真实 TUN 运行状态（轻量 3.5s 超时，供卡片/UI 状态对账使用） */
+  /** 查询 :vpn 进程内真实 TUN 运行状态（轻量 3.5s 超时，供卡片/UI 状态对账使用；走常驻长连接避免频繁建删 socket） */
   async queryVpnRunning(): Promise<boolean> {
-    const result = await this.sendMessageRequest(ClashRpcType.queryVpnRunning, [])
-    return result === true
+    const task = this.querySocketChain.then(() => this.doQueryVpnRunning())
+    this.querySocketChain = task.then(() => {}, () => {})
+    return await task
+  }
+
+  private async doQueryVpnRunning(): Promise<boolean> {
+    const socketPath = (this.context?.filesDir ?? '') + '/ClashBox.sock'
+    if (!await fileIo.access(socketPath)) {
+      throw new Error('VPN服务未启动')
+    }
+    let client: socket.LocalSocket
+    try {
+      client = await this.ensureQuerySocket(socketPath)
+    } catch (e) {
+      this.consecutiveConnectFailures++
+      if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+        this.active = false
+      }
+      this.notifyConnectionRefused(e as Error)
+      throw e as Error
+    }
+    return new Promise<boolean>((resolve, reject) => {
+      this.queryPending = { resolve, reject }
+      this.queryTimerId = setTimeout(() => {
+        // 超时后丢弃该连接：避免迟到回包被错配给下一次查询
+        this.resetQuerySocket()
+        reject(new Error('请求超时'))
+      }, 3500)
+      const payload = JSON.stringify({ method: ClashRpcType.queryVpnRunning, params: [] }) + 'EOF'
+      client.send({ data: payload }).catch((e: Error) => {
+        this.resetQuerySocket()
+        reject(e)
+      })
+    })
+  }
+
+  private ensureQuerySocket(socketPath: string): Promise<socket.LocalSocket> {
+    if (this.querySocket !== undefined) {
+      return Promise.resolve(this.querySocket)
+    }
+    if (this.querySocketConnecting !== undefined) {
+      return this.querySocketConnecting
+    }
+    const task = new Promise<socket.LocalSocket>((resolve, reject) => {
+      const client = socket.constructLocalSocketInstance()
+      client.on('message', (value: socket.LocalSocketMessageInfo) => {
+        this.onQuerySocketMessage(client, value)
+      })
+      client.on('error', () => {
+        if (this.querySocket === client) {
+          const pending = this.queryPending
+          this.resetQuerySocket()
+          pending?.reject(new Error('rpc client error'))
+        }
+      })
+      client.on('close', () => {
+        if (this.querySocket === client) {
+          const pending = this.queryPending
+          this.resetQuerySocket()
+          pending?.reject(new Error('VPN服务未启动'))
+        }
+      })
+      tryConnect(client, socketPath, 3, 500).then(() => {
+        this.active = true
+        this.consecutiveConnectFailures = 0
+        this.ipcRecoverNotified = false
+        this.queryBuffer = ''
+        this.queryDecoder = new util.TextDecoder()
+        this.querySocket = client
+        Logger.info('SocketProxy', 'queryVpnRunning long-lived socket connected')
+        resolve(client)
+      }).catch((e: Error) => {
+        closeLocalSocket(client)
+        reject(e)
+      })
+    })
+    this.querySocketConnecting = task
+    task.then(() => {
+      if (this.querySocketConnecting === task) {
+        this.querySocketConnecting = undefined
+      }
+    }, () => {
+      if (this.querySocketConnecting === task) {
+        this.querySocketConnecting = undefined
+      }
+    })
+    return task
+  }
+
+  private onQuerySocketMessage(client: socket.LocalSocket, value: socket.LocalSocketMessageInfo): void {
+    if (this.querySocket !== client) {
+      return
+    }
+    this.queryBuffer += this.queryDecoder.decodeToString(new Uint8Array(value.message), { stream: true })
+    if (this.queryBuffer.length > 1024 * 1024) {
+      this.queryBuffer = ''
+      this.queryBufferOverflowReset()
+      return
+    }
+    let idx = this.queryBuffer.indexOf('EOF')
+    while (idx >= 0) {
+      const frame = this.queryBuffer.substring(0, idx)
+      this.queryBuffer = this.queryBuffer.substring(idx + 3)
+      if (frame.trim() !== '' && this.queryPending !== undefined) {
+        const pending = this.queryPending
+        this.queryPending = undefined
+        this.clearQueryTimer()
+        this.ParseMessage(frame, (v) => pending.resolve(v === true), (err) => pending.reject(new Error(err)))
+      }
+      idx = this.queryBuffer.indexOf('EOF')
+    }
+  }
+
+  private queryBufferOverflowReset(): void {
+    const pending = this.queryPending
+    this.resetQuerySocket()
+    pending?.reject(new Error('rpc frame buffer overflow'))
+  }
+
+  private clearQueryTimer(): void {
+    if (this.queryTimerId !== undefined) {
+      clearTimeout(this.queryTimerId)
+      this.queryTimerId = undefined
+    }
+  }
+
+  private resetQuerySocket(): void {
+    this.clearQueryTimer()
+    this.queryPending = undefined
+    this.queryBuffer = ''
+    this.queryDecoder = new util.TextDecoder()
+    const client = this.querySocket
+    this.querySocket = undefined
+    if (client !== undefined) {
+      Logger.info('SocketProxy', 'queryVpnRunning long-lived socket reset')
+      closeLocalSocket(client)
+    }
   }
   async reset():Promise<boolean>{
     let json = await this.sendMessageRequest(ClashRpcType.reset, [])
