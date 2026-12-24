@@ -5,7 +5,6 @@ import {
   LIST_ITEM_HEIGHT,
   TAB_CONTENT_TITLE_SYMBOL_FONT_SIZE } from '../../common/entity/Constants'
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
-import { webview } from '@kit.ArkWeb';
 import { ProxyGroupItemDataSource, ProxyItem, ProxyItemDataSource } from '../../common/datasources/ProxyData';
 import { Profile, ProxySort } from 'proxy_core';
 import { AppConfig, AppState, ProxyCardSize, ProxyGroupType, UIConfig } from '../../entryability/AppState';
@@ -22,8 +21,6 @@ import { Xb_ToastUtil } from '../../xbcompat/Index';
 const componentName: string = 'ProxyPage'
 // 长按菜单图标
 const startIconModifier1: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.bolt_filled_on_circle')).fontSize('24vp');
-const startIconModifier2: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.timer')).fontSize('24vp');
-const startIconModifier3: SymbolGlyphModifier = new SymbolGlyphModifier($r('sys.symbol.questionmark_circle')).fontSize('24vp');
 
 @Component
 struct ProxyGroupItem {
@@ -37,11 +34,7 @@ struct ProxyGroupItem {
   /* 本页布局相关参数 */
   // 定义ProxyGroupItemSelectedWide的值便于切换布局方式
   @Prop ProxyGroupItemSelected: ProxyCardSize
-  //是否显示网络测速半模拟态判定
-  @State isShowNetworkSpeed: boolean = false
   @State isShowMenu: boolean = false
-  //网络测速半模拟态web控制器
-  controller: webview.WebviewController = new webview.WebviewController();
   /* 是否开启 `Index` 页面的前景模糊 */
   @Consume('isEnableIndexForegroundBlur') isEnableIndexForegroundBlur: boolean
   // 是否需要改变排列顺序
@@ -177,19 +170,6 @@ struct ProxyGroupItem {
       scrollBackward: this.isPXSecScreen ? NestedScrollMode.SELF_FIRST:NestedScrollMode.SELF_FIRST
     })
     .contentEndOffset(this.isPXSecScreen ? 65 : this.appConfig.proxyGroupType === ProxyGroupType.List ? 10 : CONTENT_END_OFFSET_150)
-    /* .bindSheet($$this.isShowNetworkSpeed, this.BindSheetNetworkSpeed(), {
-       detents: [BIND_SHEET_CONTAINER_HEIGHT, SheetSize.FIT_CONTENT,],
-       preferType: SheetType.CENTER,
-       backgroundColor: $r('app.color.settings_container_background'),
-       showClose: true,
-       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
-       title: { title: $r('app.string.Test_Speed'), subtitle: $r('app.string.Test_Speed_Explain') },
-       //  maskColor: $r('app.color.dialog_maskcolor'),
-       onWillDismiss: () => {
-         this.isShowNetworkSpeed = false
-         this.isEnableIndexForegroundBlur = false
-       }
-     })*/
   }
 
   /** 速度与延迟区别弹窗 */
@@ -262,29 +242,6 @@ struct ProxyGroupItem {
     return index
   }
 
-  /**
-   * 半模态窗口测速网站
-   */
-  @Builder
-  BindSheetNetworkSpeed() {
-    Row() {
-      Column() {
-        Web({ src: 'https://speed.cloudflare.com', controller: this.controller })
-          .javaScriptAccess(true)
-          .onlineImageAccess(true)
-          .imageAccess(true)
-          .domStorageAccess(true)
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .alignItems(VerticalAlign.Center)
-    .justifyContent(FlexAlign.Center)
-    //   .padding({bottom:100})
-    .backgroundColor(($r('app.color.container_background')))
-  }
-  //半模态网络测速 end
-
   onCancel() {
     console.info('Callback when the first button is clicked')
   }
@@ -334,20 +291,6 @@ struct ProxyGroupItem {
         .onClick(() => {
           ClashViewModel.testDelay(item.name)
         })
-      // 暂时先屏蔽网站测速功能
-      /* MenuItem({ symbolStartIcon: startIconModifier2, content: $r('app.string.Test_Speed') })
-         .onClick(() => {
-           this.isShowNetworkSpeed = true
-           this.isEnableIndexForegroundBlur = true
-         })
-
-      MenuItem({ symbolStartIcon: startIconModifier3, content: $r('app.string.Delay_Speed') })
-        .onClick(() => {
-          if (this.ProxyDialogController != null) {
-            this.ProxyDialogController.open()
-            this.isEnableIndexForegroundBlur = true
-          }
-        })*/
     }
     //分割线
     .menuItemDivider({ color: $r('app.color.divider'), strokeWidth: LengthMetrics.vp(1) })

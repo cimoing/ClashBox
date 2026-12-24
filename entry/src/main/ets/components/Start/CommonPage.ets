@@ -1,7 +1,6 @@
 import { UIConfig } from "../../entryability/AppState"
 import { common } from "@kit.AbilityKit"
 import { webview } from "@kit.ArkWeb"
-import { BusinessError } from "@kit.BasicServicesKit"
 
 
 @Component
@@ -31,12 +30,6 @@ export struct CommonPage {
 
   aboutToAppear(): void {
     this.isEnableIndexForegroundBlur = true
-    // 配置Web开启调试模式
-    try {
-      webview.WebviewController.setWebDebuggingAccess(true);
-    } catch (error) {
-      console.error(`ErrorCode: ${(error as BusinessError).code},  Message: ${(error as BusinessError).message}`);
-    }
   }
 
   createPorts() {
