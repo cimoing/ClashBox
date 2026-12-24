@@ -64,8 +64,6 @@ export const ANIMATION_DURATION_300: number = 300
 export const ANIMATION_DURATION_100: number = 100
 export const ANIMATION_DURATION_500: number = 500
 
-export const CHART_NUMBER: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-
 /**
  * list偏移数值：150
  */
@@ -944,7 +942,7 @@ export interface HomeCardItem {
 }
 
 export const HomeCardList: HomeCardItem[] = [
-  {key: 'speed', image: $r('app.media.Speed'), aspectRatio: 2.07, isShow: true, width: '100%' },
+  {key: 'speed', image: $r('app.media.Speed'), aspectRatio: 1, isShow: true, width: '48.5%' },
   {key: 'mode', image:$r('app.media.SwitchMode'),aspectRatio:1,isShow:true,width:'48.5%'},
   {key: 'data', image:$r('app.media.CellularData'),aspectRatio:1,isShow:true,width:'48.5%'},
   {key: 'node', image:$r('app.media.CurrentNode'),aspectRatio:1,isShow:true,width:'48.5%'},
@@ -957,9 +955,9 @@ export const HomeCardList: HomeCardItem[] = [
 ]
 
 export const HomeCards: HomeCardInfo[] = [
-  { // 网络速度小卡片
-    aspectRatio: 2.07,
-    spanMultiple: 2,
+  { // 实时网速小卡片
+    aspectRatio: 1,
+    spanMultiple: 1,
     key: 'speed',
     name: $r('app.string.Speed'),
     isShow: true,

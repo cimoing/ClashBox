@@ -20,7 +20,7 @@
         "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:foreground_box_cat_large",
-        "startWindowBackground": "$color:start_window_background",
+        "startWindowBackground": "$color:app_start_window_background",
         "orientation": "auto_rotation_restricted",
         "supportWindowMode": [
           "floating",

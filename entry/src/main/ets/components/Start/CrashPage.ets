@@ -50,7 +50,7 @@ export struct CrashPage {
       .indicator(false)
       .loop(false)
     }.padding({top:AppStorage.get('topSafeHeight') as number,bottom:AppStorage.get('bottomSafeHeight') as number })
-    .backgroundColor($r('app.color.start_window_background'))
+    .backgroundColor($r('app.color.app_start_window_background'))
   }
 }
 
@@ -289,6 +289,10 @@ function shareLog(content: string) {
     shareController.on('dismiss', () => {
     })
   } catch {
-    AppContext.tryGetUIContext()?.getPromptAction().showToast({ message: '当前设备不支持分享' })
+    try {
+      AppContext.tryGetUIContext()?.getPromptAction().showToast({ message: '当前设备不支持分享' })
+    } catch (e) {
+      console.error(`showToast failed: ${JSON.stringify(e)}`)
+    }
   }
 }

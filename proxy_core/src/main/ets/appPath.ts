@@ -1,4 +1,4 @@
-import { Context } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
 
 const profilesDirectoryName = "/profiles";
@@ -25,23 +25,23 @@ async function ensureDir(dir: string): Promise<void> {
   }
 }
 
-export async function getHome(context: Context | undefined): Promise<string> {
+export async function getHome(context: common.Context | undefined): Promise<string> {
   let home = context?.filesDir + "/ClashBox"
   await ensureDir(home)
   return home
 }
 
-export async function getProfilesPath(context: Context | undefined): Promise<string> {
+export async function getProfilesPath(context: common.Context | undefined): Promise<string> {
   let dir = await getHome(context) + profilesDirectoryName
   await ensureDir(dir)
   return dir
 }
 
-export async function getProfilePath(context: Context | undefined, id: string) {
+export async function getProfilePath(context: common.Context | undefined, id: string) {
   return await getProfileDir(context, id) + `/config.yaml`
 }
 
-export async function getProfileDir(context: Context | undefined, id: string) {
+export async function getProfileDir(context: common.Context | undefined, id: string) {
   const directory = await getProfilesPath(context);
   // 兼容ClashMeta 核心的文件目录
   const target = directory + `/${id}`

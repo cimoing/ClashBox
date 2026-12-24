@@ -7,7 +7,11 @@ import { ThemeControl } from "@kit.ArkUI";
  */
 export function Xb_ChangeThemeColor(customThemeName: CustomThemeName) {
   console.log(`Xb_MainPage onWillApplyTheme 当前主题：${customThemeName}`)
-  ThemeControl.setDefaultTheme(CUSTOM_THEME_MAP.get(customThemeName))
+  try {
+    ThemeControl.setDefaultTheme(CUSTOM_THEME_MAP.get(customThemeName))
+  } catch (error) {
+    console.error(`Xb_ChangeThemeColor failed: ${JSON.stringify(error)}`)
+  }
 }
 
 

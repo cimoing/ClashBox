@@ -13,9 +13,9 @@ class HoldingHandleUtil {
   // 缓存系统能力是否可用，避免每次都查询
   private isCapabilityAvailable: boolean = false;
   // 上一次握持状态（防抖用）
-  private oldHandStatus = motion.HoldingHandStatus.NOT_HELD;
-  // 最新一次握持状态（防抖用）
-  private newHandStatus = motion.HoldingHandStatus.NOT_HELD;
+  private oldHandStatus: motion.HoldingHandStatus = 0 as motion.HoldingHandStatus;
+  // 最新一次握持状态（防抖用），默认 NOT_HELD(0)，避免模块加载时未做能力判断就访问 motion
+  private newHandStatus: motion.HoldingHandStatus = 0 as motion.HoldingHandStatus;
   // 防抖锁：true 表示可以响应新事件，false 表示正在防抖中
   private isDebouncing: boolean = true;
 
@@ -40,26 +40,28 @@ class HoldingHandleUtil {
     this.isCapabilityAvailable = true;
     try {
       // 只有确定可用时，才调用 motion.on
-      motion.on('holdingHandChanged', (status: motion.HoldingHandStatus) => {
-        let str: string = "";
-        switch (status) {
-          case motion.HoldingHandStatus.NOT_HELD:
-            str = '未握持';
-            break;
-          case motion.HoldingHandStatus.LEFT_HAND_HELD:
-            str = '左手握持';
-            break;
-          case motion.HoldingHandStatus.RIGHT_HAND_HELD:
-            str = '右手握持';
-            break;
-          case motion.HoldingHandStatus.BOTH_HANDS_HELD:
-            str = '双手握持';
-            break;
-        }
-        // 更新状态
-        this.changeHandling(status)
-        hilog.debug(0x4514, TAG, `HoldingHandChanged: 系统状态 - ${status} - ${str}`);
-      });
+      if (canIUse("SystemCapability.MultimodalAwareness.Motion")) {
+        motion.on('holdingHandChanged', (status: motion.HoldingHandStatus) => {
+          let str: string = "";
+          switch (status) {
+            case motion.HoldingHandStatus.NOT_HELD:
+              str = '未握持';
+              break;
+            case motion.HoldingHandStatus.LEFT_HAND_HELD:
+              str = '左手握持';
+              break;
+            case motion.HoldingHandStatus.RIGHT_HAND_HELD:
+              str = '右手握持';
+              break;
+            case motion.HoldingHandStatus.BOTH_HANDS_HELD:
+              str = '双手握持';
+              break;
+          }
+          // 更新状态
+          this.changeHandling(status)
+          hilog.debug(0x4514, TAG, `HoldingHandChanged: 系统状态 - ${status} - ${str}`);
+        });
+      }
     } catch (e) {
       hilog.error(0x4514, TAG, `开启适人握持事件失败: ${JSON.stringify(e)}`);
       this.isCapabilityAvailable = false;
@@ -89,6 +91,7 @@ class HoldingHandleUtil {
     }
 
     // 只关心左手或右手握持
+    // @SuppressWarnings syscap
     if (holdingHandler === motion.HoldingHandStatus.LEFT_HAND_HELD ||
       holdingHandler === motion.HoldingHandStatus.RIGHT_HAND_HELD) {
       this.newHandStatus = holdingHandler;
@@ -136,6 +139,7 @@ class HoldingHandleUtil {
   }
 
   private getTargetIndex(holdingHandler: motion.HoldingHandStatus): number {
+    // @SuppressWarnings syscap
     switch (holdingHandler) {
       case motion.HoldingHandStatus.LEFT_HAND_HELD:
         return 2;

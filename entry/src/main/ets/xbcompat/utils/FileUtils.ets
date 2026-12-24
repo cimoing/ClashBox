@@ -6,13 +6,18 @@ import { JSON, util } from "@kit.ArkTS";
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { Context } from "@kit.AbilityKit";
 
-import { Xb_GlobalContext } from "../entity/GlobalContext";
+import { AppContext } from "../../common/utils/AppContext";
 import { Xb_ToastUtil } from "./ToastUtils";
 
 export class Xb_FileUtils {
   /** 打开外部文件 */
   static async openFile(context: Context | undefined = undefined, fileSuffixFilters: string[] = []): Promise<string | undefined> {
-    const documentPicker = new picker.DocumentViewPicker(context ?? Xb_GlobalContext.getContext());
+    const pickerContext = context ?? AppContext.tryGet();
+    if (!pickerContext) {
+      console.error('openFile failed: AppContext not initialized');
+      return undefined;
+    }
+    const documentPicker = new picker.DocumentViewPicker(pickerContext);
     const documentSelectOptions = new picker.DocumentSelectOptions();
     documentSelectOptions.maxSelectNumber = 1;
     documentSelectOptions.fileSuffixFilters = fileSuffixFilters
@@ -27,7 +32,12 @@ export class Xb_FileUtils {
   static async selectDir(): Promise<string | undefined> {
     let documentSelectOptions = new picker.DocumentSelectOptions();
     documentSelectOptions.selectMode = picker.DocumentSelectMode.FOLDER;
-    const documentViewPicker = new picker.DocumentViewPicker(Xb_GlobalContext.getContext());
+    const pickerContext = AppContext.tryGet();
+    if (!pickerContext) {
+      console.error('selectDir failed: AppContext not initialized');
+      return undefined;
+    }
+    const documentViewPicker = new picker.DocumentViewPicker(pickerContext);
     const result = await documentViewPicker.select(documentSelectOptions)
     const filePath = result.length > 0 ? result[0] : undefined;
     if (filePath != null) {
@@ -37,18 +47,19 @@ export class Xb_FileUtils {
   }
 
   static async persistPermissionDir(dir: string): Promise<void> {
-    let uri = new fileUri.FileUri(dir).getFullDirectoryUri()
-    let policies: fileShare.PolicyInfo[] = [{
-        uri: uri,
-        operationMode: fileShare.OperationMode.READ_MODE
-      },
-      {
-        uri: uri,
-        operationMode: fileShare.OperationMode.WRITE_MODE
-      }
-    ];
     try {
+      let uri = new fileUri.FileUri(dir).getFullDirectoryUri()
+      let policies: fileShare.PolicyInfo[] = [{
+          uri: uri,
+          operationMode: fileShare.OperationMode.READ_MODE
+        },
+        {
+          uri: uri,
+          operationMode: fileShare.OperationMode.WRITE_MODE
+        }
+      ];
       if (canIUse("SystemCapability.FileManagement.AppFileService.FolderAuthorization")) {
+        // @SuppressWarnings permission
         await fileShare.persistPermission(policies)
         console.info('persistPermission successfully');
       } else {
@@ -68,18 +79,19 @@ export class Xb_FileUtils {
     return
   }
   static async activatePermissionDir(dir: string): Promise<void> {
-    let uri = new fileUri.FileUri(dir).getFullDirectoryUri()
-    let policies: fileShare.PolicyInfo[] = [{
-        uri: uri,
-        operationMode: fileShare.OperationMode.READ_MODE
-      },
-      {
-        uri: uri,
-        operationMode: fileShare.OperationMode.WRITE_MODE
-      }
-    ];
     try {
+      let uri = new fileUri.FileUri(dir).getFullDirectoryUri()
+      let policies: fileShare.PolicyInfo[] = [{
+          uri: uri,
+          operationMode: fileShare.OperationMode.READ_MODE
+        },
+        {
+          uri: uri,
+          operationMode: fileShare.OperationMode.WRITE_MODE
+        }
+      ];
       if (canIUse("SystemCapability.FileManagement.AppFileService.FolderAuthorization")) {
+        // @SuppressWarnings permission
         await fileShare.activatePermission(policies)
         console.info('persistPermission successfully');
       } else {
@@ -111,7 +123,11 @@ export class Xb_FileUtils {
       // 配置被分享文件的读写权限，例如对文件打开应用进行读写授权
       flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
     }
-    const context = getContext() as common.UIAbilityContext
+    const context = AppContext.tryGet()
+    if (!context) {
+      console.error('shareFile failed: AppContext not initialized');
+      return
+    }
     try {
       await context.startAbility(want)
     } catch (error) {

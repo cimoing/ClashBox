@@ -2,7 +2,7 @@
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { Context } from '@ohos.abilityAccessCtrl';
+import { common } from '@kit.AbilityKit';
 
 const TAG: string = 'PreferenceUtil';
 
@@ -14,7 +14,7 @@ const TAG: string = 'PreferenceUtil';
 class PreferenceUtil {
   private static instance: PreferenceUtil | null = null;
   private _preference: preferences.Preferences | null = null;
-  private _context: Context | null = null;
+  private _context: common.Context | null = null;
 
   // 私有构造函数，防止外部通过 new 创建实例
   private constructor() {}
@@ -36,7 +36,7 @@ class PreferenceUtil {
    * @param fileName 首选项文件名
    * @returns Promise<void>
    */
-  public async init(context: Context, fileName: string = 'configPreference'): Promise<void> {
+  public async init(context: common.Context, fileName: string = 'configPreference'): Promise<void> {
     if (this._preference) {
       hilog.warn(0x000, TAG, 'PreferencesUtil has already been initialized.');
       return;

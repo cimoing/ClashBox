@@ -13,6 +13,7 @@
  */
 
 import { curves } from "@kit.ArkUI"
+import { AppContext } from "../../common/utils/AppContext"
 
 // 通用动画参数
 let animationUtils: AnimateParam
@@ -177,24 +178,37 @@ export class AnimationStyle {
     return animationUtils
   }
 
+  private getAnimationUIContext(): UIContext | undefined {
+    return this.ctx ?? AppContext.tryGetUIContext()
+  }
+
+  /** 有 UIContext 时执行动画；取不到时仍同步执行闭包，保证业务状态变更不丢失 */
+  private runAnimate(param: AnimateParam, action: () => void): void {
+    const ui = this.getAnimationUIContext()
+    if (ui) {
+      ui.animateTo(param, action)
+    } else {
+      action()
+    }
+  }
+
   /* 属性动画 */
-  /* API18及以下可直接使用显示动画 后面API全面升级后可以弃用 */
   public attributeAnim(i: number | string | FlexAlign | undefined, d: number) {
-    animateTo(this.animNormalUtils(d), () => {
+    this.runAnimate(this.animNormalUtils(d), () => {
       this.i = i
     })
   }
 
   //显示动画回调
   public animateToVoid(v: () => void) {
-    animateTo(this.animSpringUtils(), () => {
+    this.runAnimate(this.animSpringUtils(), () => {
       v()
     })
   }
 
   ///图标属性动画参数
   public iconAnim() {
-    animateTo(this.animSpringUtils(), () => {
+    this.runAnimate(this.animSpringUtils(), () => {
       Xb_AnimationStyle.scaleSize = 1.2
       Xb_AnimationStyle.rotateSize = 15
 
@@ -211,7 +225,7 @@ export class AnimationStyle {
 
   ///右侧图标属性动画参数
   public iconRAnim() {
-    animateTo(this.animSpringUtils(), () => {
+    this.runAnimate(this.animSpringUtils(), () => {
       Xb_AnimationStyle.attributeAnim(Xb_AnimationStyle.scaleSize = 1.2, 50)
       setTimeout(() => {
         Xb_AnimationStyle.attributeAnim(Xb_AnimationStyle.scaleSize = 0.8, 80)

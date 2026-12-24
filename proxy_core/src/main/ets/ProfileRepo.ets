@@ -69,7 +69,12 @@ export class ProfileRepo {
         console.warn("ProfileRepo 升级 V4->V5: 跳过");
       }
     }
-    await this.store!.executeSql(`PRAGMA user_version = ${DB_VERSION};`);
+    try {
+      await this.store!.executeSql(`PRAGMA user_version = ${DB_VERSION};`);
+    } catch (e) {
+      console.error(`ProfileRepo 更新 user_version 失败: ${String(e)}`);
+      throw e as Error;
+    }
   }
 
   initDb() {
@@ -99,7 +104,12 @@ export class ProfileRepo {
   async delete(uuid: string) {
     const predicates = new relationalStore.RdbPredicates('Profiles')
     predicates.equalTo('id', uuid);
-    await this.store!.delete(predicates);
+    try {
+      await this.store!.delete(predicates);
+    } catch (e) {
+      console.error(`ProfileRepo.delete failed: ${String(e)}`);
+      throw e as Error;
+    }
   }
 
   async ClearAll(context: Context) {
@@ -115,12 +125,21 @@ export class ProfileRepo {
     if (uuid == undefined) return null
     const predicates = new relationalStore.RdbPredicates('Profiles')
     predicates.equalTo('id', uuid);
-    const cursor = await this.store!.query(predicates);
-    if (cursor.rowCount > 0) {
-      cursor.goToNextRow();
-      return this.getFromCursor(cursor);
-    } else {
-      return null;
+    try {
+      const cursor = await this.store!.query(predicates);
+      try {
+        if (cursor.rowCount > 0) {
+          cursor.goToNextRow();
+          return this.getFromCursor(cursor);
+        } else {
+          return null;
+        }
+      } finally {
+        cursor.close();
+      }
+    } catch (e) {
+      console.error(`ProfileRepo.query failed: ${String(e)}`);
+      throw e as Error;
     }
   }
 
@@ -151,31 +170,42 @@ export class ProfileRepo {
   async addOrUpdate(details: Profile): Promise<number> {
     const predicates = new relationalStore.RdbPredicates('Profiles')
     predicates.equalTo('id', details.id);
-    const old = await this.store!.query(predicates)
-    const jsonObject = details.getSelectedMap()
-    const input: ValuesBucket = {
-      id: details.id,
-      name: details.name,
-      type: details.type,
-      url: details.url,
-      currentGroupName: details.currentGroupName,
-      isUpdating: details.isUpdating ? 1 : 0,
-      autoUpdate: details.autoUpdate ? 1 : 0,
-      lastUpdateDate: details.lastUpdateDate,
-      autoUpdateDuration: details.autoUpdateDuration,
-      subscriptionInfo: JSON.stringify(details.subscriptionInfo),
-      proxySelected: JSON.stringify(jsonObject),
-      customUA: details.customUA,
-      flag: details.flag,
-      // 如果未定义则默认存储 'rule'
-      overrideMode: details.overrideMode ? details.overrideMode : 'rule'
-    }
-    if (old.rowCount > 0) {
-      await this.store!.update(input, predicates)
-      return 1
-    } else {
-      await this.store!.insert("Profiles", input)
-      return 0
+    try {
+      const old = await this.store!.query(predicates)
+      let exists = false
+      try {
+        exists = old.rowCount > 0
+      } finally {
+        old.close()
+      }
+      const jsonObject = details.getSelectedMap()
+      const input: ValuesBucket = {
+        id: details.id,
+        name: details.name,
+        type: details.type,
+        url: details.url,
+        currentGroupName: details.currentGroupName,
+        isUpdating: details.isUpdating ? 1 : 0,
+        autoUpdate: details.autoUpdate ? 1 : 0,
+        lastUpdateDate: details.lastUpdateDate,
+        autoUpdateDuration: details.autoUpdateDuration,
+        subscriptionInfo: JSON.stringify(details.subscriptionInfo),
+        proxySelected: JSON.stringify(jsonObject),
+        customUA: details.customUA,
+        flag: details.flag,
+        // 如果未定义则默认存储 'rule'
+        overrideMode: details.overrideMode ? details.overrideMode : 'rule'
+      }
+      if (exists) {
+        await this.store!.update(input, predicates)
+        return 1
+      } else {
+        await this.store!.insert("Profiles", input)
+        return 0
+      }
+    } catch (e) {
+      console.error(`ProfileRepo.addOrUpdate failed: ${String(e)}`);
+      throw e as Error;
     }
   }
 

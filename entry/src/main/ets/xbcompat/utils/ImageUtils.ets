@@ -101,7 +101,13 @@ class ImageUtils {
 
     const photoPicker = new photoAccessHelper.PhotoViewPicker();
     // 选择图片
-    const res = await photoPicker.select(PhotoSelectOptions);
+    let res: photoAccessHelper.PhotoSelectResult | undefined = undefined;
+    try {
+      res = await photoPicker.select(PhotoSelectOptions);
+    } catch (e) {
+      console.error(`select photo failed: ${JSON.stringify(e)}`);
+      return undefined;
+    }
     // 检查是否有选择结果
     if (!res || !res.photoUris || res.photoUris.length === 0) {
       return undefined;
@@ -156,7 +162,7 @@ class ImageUtils {
         format: 'image/png',
         quality: 100
       };
-      const packedData = await imagePacker.packing(pixelMap, packOptions);
+      const packedData = await imagePacker.packToData(pixelMap, packOptions);
       console.info(`Icon processed successfully: ${originalWidth}x${originalHeight} -> ${targetSizePx}x${targetSizePx}`);
 
       return new Uint8Array(packedData);
@@ -178,7 +184,11 @@ class ImageUtils {
         imageSource.release();
       }
       if (file) {
-        fs.closeSync(file);
+        try {
+          fs.closeSync(file);
+        } catch (e) {
+          console.error(`close file failed: ${JSON.stringify(e)}`);
+        }
       }
     }
   }

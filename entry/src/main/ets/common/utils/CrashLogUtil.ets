@@ -233,8 +233,13 @@ function deleteExternalLogs(paths: Array<string> | undefined): void {
 
 function ensureCrashDir(context: common.Context): string {
   const dir: string = `${context.filesDir}/${CRASH_LOG_DIR_NAME}`
-  if (!fs.accessSync(dir, fs.AccessModeType.EXIST)) {
-    fs.mkdirSync(dir)
+  try {
+    if (!fs.accessSync(dir, fs.AccessModeType.EXIST)) {
+      fs.mkdirSync(dir)
+    }
+  } catch (error) {
+    hilog.warn(CRASH_LOG_DOMAIN, CRASH_LOG_TAG, '%{public}s', `创建故障目录失败: ${(error as Error).message}`)
+    throw error as Error
   }
   return dir
 }
@@ -242,12 +247,22 @@ function ensureCrashDir(context: common.Context): string {
 function writeCrashFile(context: common.Context, content: string): string {
   const dir: string = ensureCrashDir(context)
   const filePath: string = `${dir}/${CRASH_LOG_FILE_NAME}`
-  const file: fs.File = fs.openSync(filePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
+  let file: fs.File | undefined = undefined
   try {
+    file = fs.openSync(filePath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
     fs.writeSync(file.fd, content)
     fs.fsyncSync(file.fd)
+  } catch (error) {
+    hilog.error(CRASH_LOG_DOMAIN, CRASH_LOG_TAG, '%{public}s', `写入故障日志失败: ${(error as Error).message}`)
+    throw error as Error
   } finally {
-    fs.closeSync(file)
+    if (file) {
+      try {
+        fs.closeSync(file)
+      } catch (e) {
+        hilog.warn(CRASH_LOG_DOMAIN, CRASH_LOG_TAG, '%{public}s', `关闭故障日志失败: ${(e as Error).message}`)
+      }
+    }
   }
   return filePath
 }

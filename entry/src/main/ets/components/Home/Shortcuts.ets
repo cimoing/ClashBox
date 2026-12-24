@@ -227,7 +227,14 @@ struct Shortcuts {
 
   /* 半模态相关数据  */
   //半模态文本输入控制器及文本内容
-  controller: TextInputController = new TextInputController()
+  controller?: TextInputController
+
+  aboutToAppear(): void {
+    if (canIUse('SystemCapability.ArkUI.ArkUI.Full')) {
+      // @SuppressWarnings syscap
+      this.controller = new TextInputController()
+    }
+  }
 
   //半模态窗口
   @Builder
@@ -390,7 +397,7 @@ struct Shortcuts {
           }.ColumnStyle()
         }
       }
-      .id('ShortcutsId')
+      .id('ShortcutsEditId')
       .width('100%')
       // .contentEndOffset(50)
       .padding({

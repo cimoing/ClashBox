@@ -146,7 +146,7 @@ export struct ImportConfigFromFile {
         }).width('100%')
         .height(TEXT_INPUT_HEIGHT)
         .borderRadius(BORDER_RADIUS_20)
-        .id('text_input_config_name')
+        .id('text_input_import_config_name')
         .caretColor(this.icon_emphasize)
         .maxLength(TEXT_AREA_MAX_LENGTH)
         .enterKeyType(EnterKeyType.Next)

@@ -35,13 +35,17 @@ export default class EntryFormAbility extends FormExtensionAbility {
   /** @description 卡片删除生命周期 */
   onRemoveForm(formId: string) {
     // Called to notify the form provider that a specified form has been destroyed.
-    const store = preferences.getPreferencesSync(this.context, { name: 'cardPreference' })
-    let list = store.getSync('formId', []) as string[]
-    // 移除卡片ID
-    list = list.filter(id => id !== formId)
-    // 持久化存储
-    store.putSync('formId', list)
-    store.flushSync()
+    try {
+      const store = preferences.getPreferencesSync(this.context, { name: 'cardPreference' })
+      let list = store.getSync('formId', []) as string[]
+      // 移除卡片ID
+      list = list.filter(id => id !== formId)
+      // 持久化存储
+      store.putSync('formId', list)
+      store.flushSync()
+    } catch (e) {
+      console.error(`onRemoveForm failed: ${JSON.stringify(e)}`)
+    }
   }
 
   onAcquireFormState(want: Want) {

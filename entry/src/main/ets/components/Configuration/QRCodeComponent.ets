@@ -152,10 +152,11 @@ export struct QRCodeDialog {
   private async savePixelMapToAlbum(pixelMap: image.PixelMap) {
     const context = this.getUIContext().getHostContext()
     let file: fs.File | null = null;
-    // 获取相册路径
-    const helper = photoAccessHelper.getPhotoAccessHelper(context);
-    let uri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, 'png');
     try {
+      // 获取相册路径
+      const helper = photoAccessHelper.getPhotoAccessHelper(context);
+      // @SuppressWarnings permission
+      let uri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, 'png');
       // 创建图片文件
       file = await fs.open(uri, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE);
       const imagePackerApi = image.createImagePacker();
@@ -183,7 +184,11 @@ export struct QRCodeDialog {
       hilog.error(0x0000, TAG, `An error occurred error.code ${err.code},message is ${err.message}`);
     } finally {
       if (file !== null) {
-        fs.close(file.fd);
+        try {
+          fs.close(file.fd);
+        } catch (e) {
+          hilog.warn(0x0000, TAG, `Failed to close file: ${JSON.stringify(e)}`);
+        }
       }
     }
   }

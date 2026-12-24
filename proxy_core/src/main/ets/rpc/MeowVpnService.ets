@@ -165,7 +165,11 @@ export class MeowVpnService extends CommonVpnService {
     // ★ 重置停止标记，允许下次 stopVpn 正常关闭资源
     this.isStopped = false
     if (this.vpnConnection) {
-      this.vpnConnection.destroy()
+      try {
+        this.vpnConnection.destroy()
+      } catch (e) {
+        console.warn("ClashVPN", `startVpn 清理旧 VpnConnection 失败: ${String(e)}`)
+      }
       this.vpnConnection = undefined
       // 系统级 VPN 连接销毁后需要时间回收 TUN 路由/protect 通道，
       // 立即重建（卡片冷启动→关闭→UI 再启动场景）会叠加残留状态，

@@ -24,14 +24,14 @@ export struct Xb_Studio {
 
   @Local navIconSize: number = 24
   @Local topRect?: Length = undefined
-  @Local navPageBackgroundColor: ResourceColor = $r('app.color.start_window_background')
+  @Local navPageBackgroundColor: ResourceColor = $r('app.color.app_start_window_background')
   @Local navItemBackgroundCorlor?: ResourceColor = $r("app.color.bind_sheet_list_background")
 
   @Param showTopTitle: boolean = true
   @Param route?: NavPathStack = undefined
   @Param topRectHeight?: Length = undefined
   @Param ItemBackgroundColor?: ResourceColor = undefined
-  @Param PageBackgroundColor?: ResourceColor = $r('app.color.start_window_background')
+  @Param PageBackgroundColor?: ResourceColor = $r('app.color.app_start_window_background')
 
   private thePageInfo: NavPathStack = new NavPathStack()
 

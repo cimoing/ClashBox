@@ -1,5 +1,3 @@
-import { common } from "@kit.AbilityKit"
-
 /* 全局共用尺寸 */
 // 圆角
 export const BORDER_RADIUS_24 = 24
@@ -15,9 +13,6 @@ export const PADDING_DIALOG_DOWN_18 = 18
 export const PROMPT_TIME_2000 = 2000
 // list偏移数值
 export const CONTENT_END_OFFSET = 130
-
-
-export const context = getContext() as common.UIAbilityContext
 
 // 一级图标色
 export const icon_primary: ResourceColor = $r('sys.color.icon_primary')

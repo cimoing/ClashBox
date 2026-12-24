@@ -1,4 +1,5 @@
 import { common, Want, wantConstant } from "@kit.AbilityKit"
+import { AppContext } from "../../common/utils/AppContext"
 
 /**
  * 隐式 Want 跳转网站
@@ -13,7 +14,11 @@ export async function Xb_GoToWeb(url: string) {
       "entities": [ "entity.system.browsable" ],
       "uri": url,
     }
-    const context = getContext() as common.UIAbilityContext
+    const context = AppContext.tryGet()
+    if (!context) {
+      console.error('startAbility web failed: AppContext not initialized')
+      return
+    }
     await context.startAbility(want)
     console.info(`explicit start ability succeed`)
   } catch (error) {
@@ -27,18 +32,30 @@ export async function Xb_GoToWeb(url: string) {
  * @param address 填写示例：mailto:xfz347@gmail.com?subject=反馈&body=你的内容...
  */
 export async function Xb_HandleMailto(address: string) {
-  const context = getContext() as common.UIAbilityContext
-  context.startAbility({
-    action: 'ohos.want.action.sendToData',
-    uri: address
-  })
+  try {
+    const context = AppContext.tryGet()
+    if (!context) {
+      console.error('startAbility mailto failed: AppContext not initialized')
+      return
+    }
+    await context.startAbility({
+      action: 'ohos.want.action.sendToData',
+      uri: address
+    })
+  } catch (error) {
+    console.error(`startAbility mailto failed with ${JSON.stringify(error)}`)
+  }
 }
 
 /**
  * 拉起邮件类应用（Want方式）
  */
 export function Xb_HandleMail(email:string, subject: string, content: string) {
-  const context = getContext() as common.UIAbilityContext
+  const context = AppContext.tryGet()
+  if (!context) {
+    console.error('startAbilityByType mail failed: AppContext not initialized')
+    return
+  }
   let wantParam: Record<string, Object> = {
     'sceneType': 1,
     // 收件人邮箱地址，多值以逗号分隔，对数组内容使用encodeURI()方法进行url编码

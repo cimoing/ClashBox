@@ -5,15 +5,25 @@ const profilesDirectoryName = "/profiles";
 
 export async function getHome(context: Context | undefined): Promise<string>{
   let home = context?.filesDir + "/ClashBox"
-  if (!await fs.access(home, fs.AccessModeType.EXIST)){
-    fs.mkdir(home)
+  try {
+    if (!await fs.access(home, fs.AccessModeType.EXIST)){
+      await fs.mkdir(home)
+    }
+  } catch (e) {
+    console.error(`getHome mkdir failed: ${home}, err=${String(e)}`)
+    throw e as Error
   }
   return home
 }
 export async function getProfilesPath(context: Context | undefined): Promise<string> {
   let dir = await getHome(context) + profilesDirectoryName
-  if(!await fs.access(dir, fs.AccessModeType.EXIST)){
-    await fs.mkdir(dir)
+  try {
+    if(!await fs.access(dir, fs.AccessModeType.EXIST)){
+      await fs.mkdir(dir)
+    }
+  } catch (e) {
+    console.error(`getProfilesPath mkdir failed: ${dir}, err=${String(e)}`)
+    throw e as Error
   }
   return dir
 }
@@ -23,8 +33,13 @@ export async function getProfilePath(context: Context | undefined, id: string) {
 export async function getProfileDir(context: Context | undefined, id: string) {
   const directory = await getProfilesPath(context);
   // 兼容ClashMeta 核心的文件目录
-  if(!await fs.access(directory + `/${id}`, fs.AccessModeType.EXIST)){
-    fs.mkdir(directory + `/${id}`)
+  try {
+    if(!await fs.access(directory + `/${id}`, fs.AccessModeType.EXIST)){
+      await fs.mkdir(directory + `/${id}`)
+    }
+  } catch (e) {
+    console.error(`getProfileDir mkdir failed: ${directory}/${id}, err=${String(e)}`)
+    throw e as Error
   }
   return directory + `/${id}`
 }

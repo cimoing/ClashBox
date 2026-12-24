@@ -1,6 +1,6 @@
 import { distributedKVStore } from '@kit.ArkData';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { Context } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 
 
 class KVdbUtil {
@@ -8,7 +8,7 @@ class KVdbUtil {
   private kvStore: distributedKVStore.SingleKVStore | undefined = undefined;
   private appId: string = '';
   private storeId: string = '';
-  private context: Context | null = null;
+  private context: common.Context | null = null;
   private options?: distributedKVStore.Options
 
   /**
@@ -16,7 +16,7 @@ class KVdbUtil {
    * @param context 上下文对象
    * @param storeId 数据库ID
    */
-  async initKVManager(context: Context, storeId: string, options?: distributedKVStore.Options): Promise<void> {
+  async initKVManager(context: common.Context, storeId: string, options?: distributedKVStore.Options): Promise<void> {
     this.context = context;
     this.appId = context.applicationInfo.name;
     this.storeId = storeId

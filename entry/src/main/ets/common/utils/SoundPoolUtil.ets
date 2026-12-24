@@ -32,10 +32,10 @@ import { AppContext } from './AppContext'
 
 
 const componentName: string = 'SoundPoolUtil'
-let soundPool: media.SoundPool
+let soundPool: media.SoundPool | undefined
 let streamId: number = -1
 let soundId: number = -1
-let rawFileDescriptor: resourceManager.RawFileDescriptor
+let rawFileDescriptor: resourceManager.RawFileDescriptor | undefined = undefined
 
 class SoundManager {
 
@@ -74,43 +74,56 @@ class SoundManager {
    * @param audioFileName 短时音频在`rawfile`文件夹下面的名字
    */
   private async createSoundPool(maxStreams: number, audioFileName: string){
-    soundPool = await media.createSoundPool(
-      maxStreams,
-      {
-        usage: audio.StreamUsage.STREAM_USAGE_MUSIC,
-        rendererFlags: 0
-      }
-    )
-    // 获取音频文件的资源描述符
+    if (!canIUse('SystemCapability.Multimedia.Media.SoundPool') ||
+      !canIUse('SystemCapability.Multimedia.Media.Core') ||
+      !canIUse('SystemCapability.Multimedia.Audio.Core')) {
+      return
+    }
     const appContext = AppContext.tryGet()
     if (!appContext) {
       hilog.error(0x61A2, componentName, `ERROR:#resourceManager.getRawFd('${audioFileName}')#AppContext 尚未初始化`)
       return
     }
-    await appContext.resourceManager.getRawFd(audioFileName)
-      .then((fileDescriptor: resourceManager.RawFileDescriptor) => {
-        rawFileDescriptor = fileDescriptor
-      })
-      .catch((error: BusinessError) => {
-        hilog.error(0x61A2, componentName, `ERROR:#resourceManager.getRawFd('${audioFileName}')#获取资源文件时发生错误: code: ${error.code}, message: ${error.message}`)
-      })
-    // 绑定事件
-    /*soundPool.on("loadComplete", async () => {
-      // load()完成之后的回调
-      // this.play()
-    })
-    soundPool.on("playFinished", async () => {
-
-    })*/
-    // 加载要播放的音频 会返回加载音频的id
-    soundId = await soundPool.load(rawFileDescriptor.fd, rawFileDescriptor.offset, rawFileDescriptor.length)
+    rawFileDescriptor = undefined
+    soundId = -1
+    try {
+      // 获取音频文件的资源描述符
+      try {
+        rawFileDescriptor = await appContext.resourceManager.getRawFd(audioFileName)
+      } catch (error) {
+        const e = error as BusinessError
+        hilog.error(0x61A2, componentName, `ERROR:#resourceManager.getRawFd('${audioFileName}')#获取资源文件时发生错误: code: ${e.code}, message: ${e.message}`)
+        return
+      }
+      // @SuppressWarnings syscap
+      soundPool = await media.createSoundPool(
+        maxStreams,
+        {
+          usage: audio.StreamUsage.STREAM_USAGE_MUSIC,
+          rendererFlags: 0
+        }
+      )
+      // 加载要播放的音频 会返回加载音频的id
+      soundId = await soundPool.load(rawFileDescriptor.fd, rawFileDescriptor.offset, rawFileDescriptor.length)
+    } catch (error) {
+      let e: BusinessError = error as BusinessError
+      hilog.error(0x61A0, componentName, `ERROR:#createSoundPool#创建或加载短时音频失败: code: ${e.code}, message: ${e.message}`)
+    }
   }
 
   /**
    * 播放音频
    */
   private async play(){
-    streamId = await soundPool.play(soundId)
+    if (!soundPool || soundId < 0) {
+      return
+    }
+    try {
+      streamId = await soundPool.play(soundId)
+    } catch (error) {
+      let e: BusinessError = error as BusinessError
+      hilog.error(0x61A1, componentName, `ERROR:#play#播放短时音频失败: code: ${e.code}, message: ${e.message}`)
+    }
   }
 
   /**
@@ -118,17 +131,48 @@ class SoundManager {
    */
   public async destroySoundPool(){
     hilog.info(0x61A0, componentName, `#destroySoundPool#销毁短时音频`)
-    // 终止播放
-    soundPool.stop(streamId)
-    // 卸载资源
-    soundPool.unload(soundId)
-    // 释放内存
-    soundPool.release()
-    soundPool.off('loadComplete')
-    soundPool.off('playFinished')
-    soundPool.off('error')
+    const pool = soundPool
+    const oldStreamId = streamId
+    const oldSoundId = soundId
+    // 先清空引用，避免重入销毁或残留旧 fd 被再次使用
+    soundPool = undefined
     streamId = -1
     soundId = -1
+    rawFileDescriptor = undefined
+    if (!pool) {
+      return
+    }
+    // 每一步独立 try/catch，防止 stop/unload 抛错导致 release 被跳过
+    if (oldStreamId >= 0) {
+      try {
+        pool.stop(oldStreamId)
+      } catch (error) {
+        let e: BusinessError = error as BusinessError
+        hilog.warn(0x61A0, componentName, `#destroySoundPool#stop 告警: code: ${e.code}, message: ${e.message}`)
+      }
+    }
+    if (oldSoundId >= 0) {
+      try {
+        pool.unload(oldSoundId)
+      } catch (error) {
+        let e: BusinessError = error as BusinessError
+        hilog.warn(0x61A0, componentName, `#destroySoundPool#unload 告警: code: ${e.code}, message: ${e.message}`)
+      }
+    }
+    try {
+      pool.off('loadComplete')
+      pool.off('playFinished')
+      pool.off('error')
+    } catch (error) {
+      let e: BusinessError = error as BusinessError
+      hilog.warn(0x61A0, componentName, `#destroySoundPool#off 告警: code: ${e.code}, message: ${e.message}`)
+    }
+    try {
+      pool.release()
+    } catch (error) {
+      let e: BusinessError = error as BusinessError
+      hilog.warn(0x61A0, componentName, `#destroySoundPool#release 告警: code: ${e.code}, message: ${e.message}`)
+    }
   }
 
 }

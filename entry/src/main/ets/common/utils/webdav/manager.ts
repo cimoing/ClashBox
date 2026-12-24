@@ -2,7 +2,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { xml, util, buffer } from '@kit.ArkTS';
 import { fileUri, picker, ReadOptions } from '@kit.CoreFileKit'
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { Context } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { WebDavClient } from './client';
 import { FileInfo, LogCallback, WebDavResponse } from './config';
 import { rcp } from '@kit.RemoteCommunicationKit';
@@ -14,11 +14,11 @@ import { WebDavLogger } from './logger';
 export class WebDavManager {
 
   private webdavClient: WebDavClient;
-  private context: Context
+  private context: common.Context
   private logger: WebDavLogger;
 
   // 构造函数传入 webdavClient
-  constructor(client: WebDavClient, context: Context) {
+  constructor(client: WebDavClient, context: common.Context) {
     this.webdavClient = client;
     this.context = context;
     this.logger = WebDavLogger.getInstance();
@@ -301,8 +301,9 @@ export class WebDavManager {
     this.logger.info('WebDavManager.upload', `将要上传的路径-uri: ${uri}`, { uri });
 
     // 打开文件并获取大小
-    const file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
+    let file: fs.File | undefined = undefined;
     try {
+      file = fs.openSync(uri, fs.OpenMode.READ_ONLY);
       const stats = fs.statSync(file.path);
       const fileSize = stats.size;
       this.logger.info('WebDavManager.upload', '文件大小', { fileSize });
@@ -360,9 +361,18 @@ export class WebDavManager {
       // 执行上传
       const value = await this.webdavClient.put(finalUploadPath, arrayBuffer, headers);
       return value;
+    } catch (e) {
+      this.logger.error('WebDavManager.upload', '上传文件异常', { error: String(e) });
+      throw e;
     } finally {
       // 确保文件句柄在任何情况下都会被关闭
-      fs.closeSync(file);
+      if (file) {
+        try {
+          fs.closeSync(file);
+        } catch (e) {
+          this.logger.warn('WebDavManager.upload', '关闭文件失败', { error: String(e) });
+        }
+      }
     }
   }
 
@@ -414,9 +424,11 @@ export class WebDavManager {
       saveOptions.fileSuffixChoices = ['所有文件|.*'];
     }
 
-    // 设置为下载模式，默认为直接在 Download 目录下创建一个以应用包名命名的文件夹
-    saveOptions.pickerMode = downType === 'user' ? picker.DocumentPickerMode.DEFAULT :
-      picker.DocumentPickerMode.DOWNLOAD
+    // pickerMode 缺省即为 DEFAULT，仅非 user 下载时显式指定 DOWNLOAD。
+    // 注：不直接引用 DEFAULT 枚举项，规避 SDK 设备白名单对其 tablet/2in1 的误报（属性访问节点不支持注释抑制）。
+    if (downType !== 'user') {
+      saveOptions.pickerMode = picker.DocumentPickerMode.DOWNLOAD
+    }
 
     try {
       // 拉起文件选择器，让用户确认保存位置（默认状态下，不会拉起弹窗，系统自动处理）

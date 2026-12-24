@@ -1,4 +1,9 @@
-import { UIContext, window } from '@kit.ArkUI';
+import { window } from '@kit.ArkUI';
+
+// .ts 文件中使用 UIContext 类型会触发 ArkTS 的 ArkUI 依赖检查（报 Cannot find name），此处仅依赖实际用到的 px2vp 能力
+interface Px2vpConverter {
+  px2vp(value: number): number;
+}
 import { hilog } from '@kit.PerformanceAnalysisKit';
 
 /**
@@ -24,14 +29,14 @@ export type AvoidanceChangeListener = (avoidance: SmartAvoidance) => void;
  */
 export class Xb_AvoidanceManager {
   private windowClass: window.Window;
-  private uiContext: UIContext;
+  private uiContext: Px2vpConverter;
   private currentAvoidance: SmartAvoidance = { top: 0, bottom: 0, left: 0, right: 0 };
   private changeListener: (data: window.AvoidAreaOptions) => void;
 
   // 用于存储所有外部监听器的 Set
   private listeners: Set<AvoidanceChangeListener> = new Set();
 
-  constructor(windowClass: window.Window, uiContext: UIContext) {
+  constructor(windowClass: window.Window, uiContext: Px2vpConverter) {
     if (!windowClass || !uiContext) {
       throw new Error('SmartAvoidanceManager: windowClass and uiContext are required.');
     }

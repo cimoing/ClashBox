@@ -963,8 +963,13 @@ export struct checkoutRowListItem {
   getColor(color: ResourceColor) {
     const context = this.getUIContext().getHostContext()!
     if (typeof color == 'string' || typeof color == 'number') return
-    const colorValue = context.resourceManager.getColorSync(color.id)
-    return 0x33 << 24 | (colorValue & 0x00FFFFFF)
+    try {
+      const colorValue = context.resourceManager.getColorSync(color.id)
+      return 0x33 << 24 | (colorValue & 0x00FFFFFF)
+    } catch (e) {
+      console.error(`getColorSync failed: ${JSON.stringify(e)}`)
+      return undefined
+    }
   }
 
 }

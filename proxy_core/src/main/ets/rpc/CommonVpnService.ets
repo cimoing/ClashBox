@@ -57,7 +57,12 @@ export abstract class CommonVpnService{
     this.context = context
   }
   async sendClient(client: socket.LocalSocketConnection, message: string){
-    await client.send({data: message + "EOF", encoding:"utf-8", })
+    try {
+      await client.send({data: message + "EOF", encoding:"utf-8", })
+    } catch (e) {
+      console.error("ClashVPN", `sendClient failed: ${String(e)}`)
+      throw e as Error
+    }
   }
   abstract onRemoteMessageRequest(client: socket.LocalSocketConnection, message: socket.LocalSocketMessageInfo): Promise<void>
   abstract init()
@@ -70,7 +75,12 @@ export abstract class CommonVpnService{
       return tunFd;
     } catch (error) {
       console.error("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
-      this.vpnConnection?.destroy()
+      try {
+        this.vpnConnection?.destroy()
+      } catch (e) {
+        console.warn("ClashVPN", `destroy VpnConnection failed: ${String(e)}`)
+      }
+      this.vpnConnection = undefined
       return -1
     }
   }
@@ -78,12 +88,21 @@ export abstract class CommonVpnService{
     if (!this.vpnConnection) {
       throw new Error("VpnConnection not initialized, cannot protect fd=" + fd)
     }
-    await this.vpnConnection.protect(fd)
+    try {
+      await this.vpnConnection.protect(fd)
+    } catch (e) {
+      console.error("ClashVPN", `protect fd=${fd} failed: ${String(e)}`)
+      throw e as Error
+    }
   }
   abstract startVpn(): Promise<boolean>
   stopVpn(){
     if(this.vpnConnection){
-      this.vpnConnection.destroy()
+      try {
+        this.vpnConnection.destroy()
+      } catch (e) {
+        console.warn("ClashVPN", `stopVpn destroy failed: ${String(e)}`)
+      }
       this.vpnConnection = undefined
     }
   }

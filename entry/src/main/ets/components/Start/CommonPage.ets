@@ -33,22 +33,30 @@ export struct CommonPage {
   }
 
   createPorts() {
-    this.currentPorts = this.controller.createWebMessagePorts()
-    if (this.currentPorts.length) {
-      // 传递一个端口
-      this.controller.postMessage("trans_port", [this.currentPorts[1]], "*")
-      this.currentPorts[0].onMessageEvent((event: webview.WebMessage) => {
-        console.log(`CommonPage #webview #onMessageEvent ${JSON.stringify(event)}`)
-        if (event === 'ok') {
-          this.setLanguage()
-        }
-      })
+    try {
+      this.currentPorts = this.controller.createWebMessagePorts()
+      if (this.currentPorts.length) {
+        // 传递一个端口
+        this.controller.postMessage("trans_port", [this.currentPorts[1]], "*")
+        this.currentPorts[0].onMessageEvent((event: webview.WebMessage) => {
+          console.log(`CommonPage #webview #onMessageEvent ${JSON.stringify(event)}`)
+          if (event === 'ok') {
+            this.setLanguage()
+          }
+        })
+      }
+    } catch (e) {
+      console.error(`CommonPage createPorts failed: ${JSON.stringify(e)}`)
     }
   }
 
   setLanguage() {
     // 用户优先级高
-    this.currentPorts[0].postMessageEvent(`${this.uiConfig.userLanguage === 'default' ? this.uiConfig.systemLanguage : this.uiConfig.userLanguage}`);
+    try {
+      this.currentPorts[0]?.postMessageEvent(`${this.uiConfig.userLanguage === 'default' ? this.uiConfig.systemLanguage : this.uiConfig.userLanguage}`);
+    } catch (e) {
+      console.error(`CommonPage setLanguage failed: ${JSON.stringify(e)}`)
+    }
   }
 
   // 获取web高度
@@ -68,9 +76,13 @@ export struct CommonPage {
   }
 
   getWebScrollEnd() {
-    this.isWebAtEnd = false
-    if (this.controller.getScrollOffset().y + this.webHeight >= this.controller.getPageHeight()) {
-      this.isWebAtEnd = true
+    try {
+      this.isWebAtEnd = false
+      if (this.controller.getScrollOffset().y + this.webHeight >= this.controller.getPageHeight()) {
+        this.isWebAtEnd = true
+      }
+    } catch (e) {
+      console.error(`CommonPage getWebScrollEnd failed: ${JSON.stringify(e)}`)
     }
   }
 

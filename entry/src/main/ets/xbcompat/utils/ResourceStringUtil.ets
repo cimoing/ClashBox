@@ -12,8 +12,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Context } from "@kit.AbilityKit";
-import { Xb_GlobalContext } from "../entity/GlobalContext";
+import { AppContext } from "../../common/utils/AppContext";
 
 export function Xb_GetResourceString(resource: Resource | string | undefined , __this: object| undefined = undefined): string {
   if(!resource)
@@ -23,11 +22,15 @@ export function Xb_GetResourceString(resource: Resource | string | undefined , _
   if (!resource.id){
     return ""
   }
-  const context = Xb_GlobalContext.getContext() ?? (__this ? getContext(__this) : undefined)
+  const context = AppContext.tryGet()
   if (!context) {
     return ""
   }
-  let resourceString = context.resourceManager.getStringSync(resource.id);
-  return resourceString;
+  try {
+    return context.resourceManager.getStringSync(resource.id);
+  } catch (error) {
+    console.error(`getStringSync failed: ${JSON.stringify(error)}`);
+    return ""
+  }
 }
 

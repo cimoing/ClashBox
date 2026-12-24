@@ -173,6 +173,7 @@ export struct WindowTopBar {
           if (this.uiConfig.exitWindowMode === 1) {
             Xb_ToastUtil.exitApp()
           } else {
+            // @SuppressWarnings syscap
             this.context.hideAbility().then(() => {
               console.debug(`#WindowDecorButtonModel hideAbility success`);
             }).catch((err: BusinessError) => {

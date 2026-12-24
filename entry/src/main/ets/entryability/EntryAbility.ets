@@ -250,6 +250,7 @@ export default class EntryAbility extends UIAbility {
         };
         if (APIVersion >= 20) {
           try {
+            // @SuppressWarnings syscap
             data.setWindowContainerColor('#00000000', '#FFF1F3F5')
           } catch (exception) {
             console.error(`WindowBackgroundColor  Failed to set the container color. code: ${exception.code}, message: ${exception.message}`);
@@ -680,7 +681,13 @@ export default class EntryAbility extends UIAbility {
 
   private async intRectWindow(windowStage: window.WindowStage) {
     // 获取应用主窗口
-    let windowClass: window.Window = windowStage.getMainWindowSync();
+    let windowClass: window.Window
+    try {
+      windowClass = windowStage.getMainWindowSync();
+    } catch (e) {
+      hilog.error(0x0000, 'EntryAbility', 'getMainWindowSync failed: %{public}s', JSON.stringify(e))
+      return
+    }
     // 设置窗口全屏
     windowClass.setWindowLayoutFullScreen(true).then(() => {
       console.info('Succeeded in setting the window layout to full-screen mode.');

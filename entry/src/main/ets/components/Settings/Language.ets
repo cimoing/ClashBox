@@ -56,7 +56,11 @@ struct Language {
         this.currentLanguage = $r('app.string.TraditionalChinese_TW_Subtitle')
         break
       default:
-        this.promptAction.showToast({message: `切换错误，当前系统语言：${this.uiConfig.systemLanguage}`, duration: 2000 })
+        try {
+          this.promptAction.showToast({message: `切换错误，当前系统语言：${this.uiConfig.systemLanguage}`, duration: 2000 })
+        } catch (e) {
+          console.error(`showToast failed: ${JSON.stringify(e)}`)
+        }
         this.currentLanguage =  $r('app.string.Language_Subtitle')
     }
     ChangeLanguage(this.uiConfig.systemLanguage)

@@ -158,6 +158,7 @@ export class SocketProxyService implements IClashManager {
   }
   async setNetIpMacInfo(){
     try {
+      // @SuppressWarnings permission
       const table = await connection.getIpNeighTable()
       const jsonParams = JSON.stringify(table);
       let result = await this.sendMessageRequest(ClashRpcType.SetNetInterfaces, [jsonParams])
@@ -305,7 +306,12 @@ export class SocketProxyService implements IClashManager {
   }
   async upLoadProvider(provider: Provider, uri: string): Promise<string> {
     const temp = this.context?.filesDir + "/temp_provider"
-    fs.copy(uri, fileUri.getUriFromPath(temp))
+    try {
+      await fs.copy(uri, fileUri.getUriFromPath(temp))
+    } catch (e) {
+      console.error(`upLoadProvider copy failed: ${String(e)}`)
+      throw e as Error
+    }
     return  (await this.sendMessageRequest(ClashRpcType.uploadProvider,[provider.name, temp])) as string
   }
   async updateGeoData(geoName: string, geoType: string): Promise<string>{
@@ -377,7 +383,12 @@ export class SocketProxyService implements IClashManager {
       return tunFd;
     } catch (error) {
       console.error("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
-      this.vpnConnection?.destroy()
+      try {
+        this.vpnConnection?.destroy()
+      } catch (e) {
+        console.warn("ClashVPN", `destroy VpnConnection failed: ${String(e)}`)
+      }
+      this.vpnConnection = undefined
       return -1
     }
   }

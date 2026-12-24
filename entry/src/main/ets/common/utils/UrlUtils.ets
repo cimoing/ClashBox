@@ -28,9 +28,13 @@ export class UrlUtils {
 
       return '';
     } catch (error) {
-      promptAction.showToast({
-        message: '提取包名时发生错误:' + error,
-      })
+      try {
+        promptAction.showToast({
+          message: '提取包名时发生错误:' + error,
+        })
+      } catch (e) {
+        console.error('showToast failed:', e);
+      }
       console.error('提取包名时发生错误:', error);
       return '';
     }
@@ -45,9 +49,13 @@ export class UrlUtils {
     try {
       return url.startsWith('https://appgallery.huawei.com/app/detail');
     } catch (error) {
-      promptAction.showToast({
-        message: '验证URL时发生错误:' + error,
-      })
+      try {
+        promptAction.showToast({
+          message: '验证URL时发生错误:' + error,
+        })
+      } catch (e) {
+        console.error('showToast failed:', e);
+      }
       console.error('验证URL时发生错误:', error);
       return false;
     }

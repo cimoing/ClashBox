@@ -13,7 +13,6 @@ import {
   AboutListItemProp,
   BIND_SHEET_CONTAINER_HEIGHT,
   DefaultUpdateInfo,
-  CHART_NUMBER,
   TheExperimentData,
   TAB_CONTENT_TITLE_HEIGHT,
   LogData,
@@ -41,7 +40,6 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { number2Time, timestampToDateTime } from '../common/utils/TimeConvertUtil'
 import { PXSecScreen } from './PXSecScreen'
 import { getResourceString } from '../common/utils/ResourceStringUtil'
-import { ConvertedUnit } from '../common/utils/DataUnitConvertUtils'
 import { WelcomeUserAgreement } from '../components/Start/WelcomePage'
 import { i18n } from '@kit.LocalizationKit'
 import {
@@ -226,15 +224,10 @@ struct Index {
   @Provide theCurrentHomeCard: string[] = showHomeCard
   // 上一次主页布局
   @Provide theLastHomeCard: string[] = showHomeCard
-  // 速度卡片图表数据
-  @Provide ChartData: number[] | ConvertedUnit[] = []
   // 显示的是更新日志
   @StorageLink('ShowUpdateLog') showUpdateLog: boolean = false
   // 代理启动的计时文本
   @StorageLink('proxyStartingDuration') proxyStartingDuration: string = ''
-  // 速度卡片
-  @Provide DownloadSpeed: string = ""
-  @Provide UploadSpeed: string = ""
   @Provide homeCardList: HomeCardInfo[] = HomeCards
   /**
    * 代理页Provide相关变量
@@ -977,10 +970,6 @@ struct Index {
       }
       // 代理计时器重置
       this.proxyStartingDuration = ''
-      // 速度卡片重置
-      this.DownloadSpeed = ''
-      this.UploadSpeed = ''
-      this.ChartData = CHART_NUMBER
     })
     // 代理时长
     EventHub.on(EventKey.ProxyDuration, (time:number) => {
@@ -1256,10 +1245,14 @@ struct Index {
       fs.fsync(file.fd);
       this.promptAction.showToast({ message: $r('app.string.saved_download') })
     } catch (e) {
-      this.promptAction.showToast({
-        message: `${getResourceString($r('app.string.export_failed'), this)} ${e.message}`,
-        duration: 3000
-      })
+      try {
+        this.promptAction.showToast({
+          message: `${getResourceString($r('app.string.export_failed'), this)} ${e.message}`,
+          duration: 3000
+        })
+      } catch (toastErr) {
+        console.error(`showToast failed: ${JSON.stringify(toastErr)}`)
+      }
       hilog.info(0xFF00, "ExportLog", "Err: %{public}s", e.message)
     }
   }
