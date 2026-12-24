@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 
 // 简易播放器实现
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -10,7 +11,7 @@ export class AVPlayer {
 
   setAVPlayerCallback() {
     this.avPlayer?.on('seekDone', (seekDoneTime: number) => {
-      console.info(`AVPlayer seek succeeded, seek time is ${seekDoneTime}`);
+      Logger.info('SimpleAVPlayer', `AVPlayer seek succeeded, seek time is ${seekDoneTime}`);
     })
     this.avPlayer?.on('stateChange', async (state, reason) => {
       if (!this.avPlayer) {
@@ -23,9 +24,9 @@ export class AVPlayer {
         case 'initialized':
           this.avPlayer.surfaceId = this.surfaceID;
           this.avPlayer.prepare().then(() => {
-            console.info('AVPlayer prepare succeeded.');
+            Logger.info('SimpleAVPlayer', 'AVPlayer prepare succeeded.');
           }, (err: BusinessError) => {
-            console.error(`Invoke prepare failed, code is ${err.code}, message is ${err.message}`);
+            Logger.error('SimpleAVPlayer', `Invoke prepare failed, code is ${err.code}, message is ${err.message}`);
           });
           break;
         case 'prepared':

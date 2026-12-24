@@ -105,7 +105,7 @@ class ImageUtils {
     try {
       res = await photoPicker.select(PhotoSelectOptions);
     } catch (e) {
-      console.error(`select photo failed: ${JSON.stringify(e)}`);
+      console.error(`select photo failed: ${String((e as Error)?.message || String(e))}`);
       return undefined;
     }
     // 检查是否有选择结果
@@ -187,7 +187,7 @@ class ImageUtils {
         try {
           fs.closeSync(file);
         } catch (e) {
-          console.error(`close file failed: ${JSON.stringify(e)}`);
+          console.error(`close file failed: ${String((e as Error)?.message || String(e))}`);
         }
       }
     }

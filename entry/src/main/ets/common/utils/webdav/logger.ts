@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core/src/main/ets/utils/Logger';
 import { LogCallback, LogEntry } from "./config";
 
 
@@ -64,7 +65,7 @@ export class WebDavLogger {
       try {
         callback(logEntry);
       } catch (error) {
-        console.error('日志回调错误:', error);
+        Logger.error('WebDAV', '日志回调错误', error);
       }
     });
 
@@ -96,16 +97,16 @@ export class WebDavLogger {
     // 将最终格式化好的消息输出到控制台
     switch (log.level) {
       case 'DEBUG':
-        console.debug(message);
+        Logger.debug('WebDAV', message);
         break;
       case 'INFO':
-        console.info(message);
+        Logger.info('WebDAV', message);
         break;
       case 'WARN':
-        console.warn(message);
+        Logger.warn('WebDAV', message);
         break;
       case 'ERROR':
-        console.error(message);
+        Logger.error('WebDAV', message);
         break;
     }
   }

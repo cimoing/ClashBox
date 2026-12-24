@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { ProfileRepo } from "proxy_core/src/main/ets/ProfileRepo";
 import { Context, Want } from "@kit.AbilityKit";
 import { SocketProxyService, Profile, ProfileType, UpdateConfigParams, ClashConfig, getHome,
@@ -126,7 +127,7 @@ async function geoContentError(filePath: string, fileName: string): Promise<stri
       try {
         await fs.close(handle)
       } catch (e) {
-        console.warn(`[ClashLoad] GEO 文件句柄关闭失败 file=${filePath} err=${caughtDescription(e as Error)}`)
+        Logger.warn('ClashViewModel', `[ClashLoad] GEO 文件句柄关闭失败 file=${filePath} err=${caughtDescription(e as Error)}`)
       }
     }
   }
@@ -151,7 +152,7 @@ export class ClashViewModel {
     try {
       ClashViewModel.promptAction?.showToast(options)
     } catch (e) {
-      console.error(`[ClashViewModel] toast failed: ${JSON.stringify(e)}`)
+      Logger.error('ClashViewModel', `[ClashViewModel] toast failed: ${String((e as Error)?.message || String(e))}`)
     }
   }
   /**
@@ -192,7 +193,7 @@ export class ClashViewModel {
     }
     // 连续拒绝已确认核心不可用，立即恢复；叠加重启由进行中标志拦住
     this.recoverVpnInFlight = true
-    console.warn('ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
+    Logger.warn('ClashViewModel', 'ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
     this.socketProxy.recordOffline()
     try {
       const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
@@ -231,11 +232,11 @@ export class ClashViewModel {
       value = await this.profileRepo.addOrUpdate(profile)
     } else {
       value = -1
-      console.error("ClashBox文件保存失败");
+      Logger.error('ClashViewModel', "ClashBox文件保存失败");
       Xb_ToastUtil.showToast({message: "文件保存失败！"})
     }
     EventHub.sendEvent(EventKey.FetchProfile, null)
-    console.info("EditConfig&UpdateConfig&ConfigSort configSaveTestTag", `文件名${profile.name} URL: ${profile.url} 保存结果: ${value}`)
+    Logger.info('ClashViewModel', "EditConfig&UpdateConfig&ConfigSort configSaveTestTag", `文件名${profile.name} URL: ${profile.url} 保存结果: ${value}`)
   }
 
   // 批量插入配置
@@ -243,9 +244,9 @@ export class ClashViewModel {
     for (const profile of data) {
       let newProfile = new Profile(profile.type, profile.url)
       const old = await this.profileRepo.query(profile.id)
-      console.log(`old配置 ${old ? old.name : '本地没有old配置'}`)
+      Logger.info('ClashViewModel', `old配置 ${old ? old.name : '本地没有old配置'}`)
       if (old) {
-        console.log(`配置${profile.name}在数据库中已存在`)
+        Logger.info('ClashViewModel', `配置${profile.name}在数据库中已存在`)
         newProfile = old
       }
       if (profile.type === ProfileType.Url) {
@@ -254,7 +255,7 @@ export class ClashViewModel {
         newProfile.name = profile.name
         newProfile.autoUpdate = profile.autoUpdate
         newProfile.autoUpdateDuration = profile.autoUpdateDuration ?? 10
-        console.log(`配置${profile.name}基础设置完成`)
+        Logger.info('ClashViewModel', `配置${profile.name}基础设置完成`)
         await newProfile.checkAndUpdate(this.socketProxy)
       } else {
         // 本地文件配置
@@ -265,33 +266,33 @@ export class ClashViewModel {
           const documentSelectResult = await filePicker.select(options)
           newProfile.url = documentSelectResult[0]
           newProfile.name = decodeURIComponent(newProfile.url.substring(newProfile.url.lastIndexOf('/') + 1)) ?? profile.name
-          console.log(`ClashBox Restore 配置${newProfile.name} 地址: ${newProfile.url} 选择完成`)
+          Logger.info('ClashViewModel', `ClashBox Restore 配置${newProfile.name} 地址: ${newProfile.url} 选择完成`)
         } catch (err) {
-          console.error(`ClashBox Restore 文件选择失败 ${err.name} ${err.message}`)
+          Logger.error('ClashViewModel', `ClashBox Restore 文件选择失败 ${err.name} ${err.message}`)
           // 导入失败后跳过
           continue
         }
         newProfile.loadContext(this.context)
-        console.log(`配置${profile.name}基础设置完成`)
+        Logger.info('ClashViewModel', `配置${profile.name}基础设置完成`)
         try {
           await newProfile.saveByUri(profile.url)
         } catch (err) {
-          console.error(`ClashBox Restore 配置移动读取失败 ${err.name} ${err.message}`)
+          Logger.error('ClashViewModel', `ClashBox Restore 配置移动读取失败 ${err.name} ${err.message}`)
         }
       }
       const isExists = await newProfile.check();
       if (isExists) {
-        console.log(`配置${newProfile.name}已发现`)
+        Logger.info('ClashViewModel', `配置${newProfile.name}已发现`)
         this.profileRepo.addOrUpdate(newProfile)
           .then((value) => {
             hilog.info(0xFF00, "Restore configSaveTestTag", `文件名${newProfile.name} URL: ${newProfile.url} 保存结果${value}`)
             EventHub.sendEvent(EventKey.FetchProfile, null)
           })
           .catch((err: Error) => {
-            console.error(`ClashBox Restore 配置插入失败 ${err.name} ${err.message}`)
+            Logger.error('ClashViewModel', `ClashBox Restore 配置插入失败 ${err.name} ${err.message}`)
           })
       } else {
-        console.error("ClashBox 配置文件不存在，保存失败");
+        Logger.error('ClashViewModel', "ClashBox 配置文件不存在，保存失败");
         ClashViewModel.toast({message: "文件保存失败！"})
       }
     }
@@ -324,16 +325,16 @@ export class ClashViewModel {
   /** 订阅更新结果：全量更新时逐项统计，避免所有订阅都失败仍提示“更新成功” */
   async updateProfileConfig(id: string | null): Promise<ProfileUpdateResult> {
     const ua = AppStorage.get<ClashConfig>("clashConfig")?.["global-ua"]
-    console.info(`[ClashLoad] updateProfileConfig 开始 id=${id} clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore}`)
+    Logger.info('ClashViewModel', `[ClashLoad] updateProfileConfig 开始 id=${id} clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore}`)
     const result: ProfileUpdateResult = { success: 0, failed: 0, errors: [] }
     if (id) {
       const profile = await this.getProfile(id)
-      console.info(`[ClashLoad] updateProfileConfig profileName=${profile?.name} type=${profile?.type} updating=${profile?.isUpdating} urlLen=${profile?.url?.length ?? 0}`)
+      Logger.info('ClashViewModel', `[ClashLoad] updateProfileConfig profileName=${profile?.name} type=${profile?.type} updating=${profile?.isUpdating} urlLen=${profile?.url?.length ?? 0}`)
       if (profile && profile.type == ProfileType.Url && !profile.isUpdating) {
         try {
           profile.loadContext(this.context, ua)
           await profile.update(this.socketProxy)
-          console.info(`[ClashLoad] updateProfileConfig 成功 id=${id} name=${profile.name}`)
+          Logger.info('ClashViewModel', `[ClashLoad] updateProfileConfig 成功 id=${id} name=${profile.name}`)
           await this.profileRepo.addOrUpdate(profile)
           result.success++
           this.resetCoreRecoveryBackoff()
@@ -342,7 +343,7 @@ export class ClashViewModel {
           }
         } catch (e) {
           let message = ""
-          console.error(`[ClashLoad] updateProfileConfig 失败 id=${id} name=${profile.name} err=${describeCaught(e as Error)}`)
+          Logger.error('ClashViewModel', `[ClashLoad] updateProfileConfig 失败 id=${id} name=${profile.name} err=${describeCaught(e as Error)}`)
           if (this.context) {
             message = `${Xb_GetResourceString($r('app.string.Configuration'), this.context)} ${profile.name} ${Xb_GetResourceString($r('app.string.update_failed'), this.context)}: ${e.message} ${Xb_GetResourceString($r('app.string.check_configured_URL'), this.context)}`
             Xb_ToastUtil.showToast({message: message})
@@ -361,7 +362,7 @@ export class ClashViewModel {
             result.success++
           } catch (e) {
             const errMessage = describeCaught(e as Error)
-            console.error(`[ClashLoad] updateProfileConfig 全部更新单项失败 id=${p.id} name=${p.name} err=${errMessage}`)
+            Logger.error('ClashViewModel', `[ClashLoad] updateProfileConfig 全部更新单项失败 id=${p.id} name=${p.name} err=${errMessage}`)
             result.failed++
             result.errors.push(`${p.name ?? p.id}: ${errMessage}`)
           }
@@ -390,7 +391,7 @@ export class ClashViewModel {
   async setVpnOptions(options: VpnRawOptions){
     try {
       let result = await this.socketProxy.setOptionStates(options)
-      console.log("setVpnOptions", result)
+      Logger.info('setVpnOptions', String(result))
     } catch (e) {
       ClashViewModel.toast({message: e.message, duration:3000})
     }
@@ -453,7 +454,7 @@ export class ClashViewModel {
   }
 
   private appendDelayLog(message: string): void {
-    console.info(message)
+    Logger.info('ClashViewModel', String(message))
     hilog.info(0x0000, "DelayTest", "%{public}s", message)
     const log = new LogInfo()
     log.logLevel = LogLevel.Info
@@ -635,7 +636,7 @@ export class ClashViewModel {
         }
         fs.renameSync(temporaryPath, destinationPath)
       }
-      console.info(`[ClashLoad] GEO 更新完成 type=${geoType} file=${fileName} bytes=${downloadedBytes}`)
+      Logger.info('ClashViewModel', `[ClashLoad] GEO 更新完成 type=${geoType} file=${fileName} bytes=${downloadedBytes}`)
       // Country.mmdb 的国家索引在加载配置时构建；其余文件更新后也统一重建，避免继续使用旧数据。
       const loaded = await this.loadConfig(false, 'updateGeoData')
       if (!loaded) {
@@ -718,7 +719,7 @@ export class ClashViewModel {
           callback(message)
         })
       } catch (e) {
-        console.warn(`startLog observer failed: ${(e as Error)?.message ?? String(e)}`)
+        Logger.warn('ClashViewModel', `startLog observer failed: ${(e as Error)?.message ?? String(e)}`)
       }
   }
 
@@ -768,7 +769,7 @@ export class ClashViewModel {
       this.proxyGroups = groups
       return groups
     } catch (e) {
-      console.error(" 获取代理失败: ", e.stack)
+      Logger.error('ClashViewModel', " 获取代理失败: ", e.stack)
       ClashViewModel.toast({message: "获取代理失败: " + (e.message || e) + e.stack})
     }
     return []
@@ -795,7 +796,7 @@ export class ClashViewModel {
     this.changeCoreFailures = 0
     this.nextAutoChangeCoreAt = 0
     this.autoChangeCoreAlerted = false
-    console.info('[ClashLoad] 配置/资源已更新，重置核心自动恢复退避与熔断')
+    Logger.info('ClashViewModel', '[ClashLoad] 配置/资源已更新，重置核心自动恢复退避与熔断')
   }
 
   private recordAutoChangeCoreFailure(): void {
@@ -803,7 +804,7 @@ export class ClashViewModel {
     const idx = Math.min(this.changeCoreFailures - 1, this.changeCoreBackoffMs.length - 1)
     const delay = this.changeCoreBackoffMs[idx]
     this.nextAutoChangeCoreAt = Date.now() + delay
-    console.warn(`[ClashLoad] ChangeCore 连续失败 ${this.changeCoreFailures} 次，自动恢复暂停 ${delay}ms`)
+    Logger.warn('ClashViewModel', `[ClashLoad] ChangeCore 连续失败 ${this.changeCoreFailures} 次，自动恢复暂停 ${delay}ms`)
   }
 
   /** 重启前等待旧 :vpn 进程释放锁文件，避免新旧进程并存争抢 socket/lock */
@@ -820,7 +821,7 @@ export class ClashViewModel {
       }
       await sleep(100)
     }
-    console.warn('[ClashLoad] ChangeCore 旧进程锁文件未及时清理，继续启动新进程')
+    Logger.warn('ClashViewModel', '[ClashLoad] ChangeCore 旧进程锁文件未及时清理，继续启动新进程')
   }
 
   /**
@@ -828,12 +829,12 @@ export class ClashViewModel {
    */
   async ChangeCore(coreType: ClashCore | undefined = undefined, restart: boolean = true, auto: boolean = false): Promise<boolean> {
     if (this.changeCoreInFlight) {
-      console.warn(`[ClashLoad] ChangeCore skipped: already in flight auto=${auto}`)
+      Logger.warn('ClashViewModel', `[ClashLoad] ChangeCore skipped: already in flight auto=${auto}`)
       return false
     }
     if (auto) {
       if (Date.now() < this.nextAutoChangeCoreAt) {
-        console.warn(`[ClashLoad] ChangeCore skipped: backoff until ${this.nextAutoChangeCoreAt}, failures=${this.changeCoreFailures}`)
+        Logger.warn('ClashViewModel', `[ClashLoad] ChangeCore skipped: backoff until ${this.nextAutoChangeCoreAt}, failures=${this.changeCoreFailures}`)
         return false
       }
       if (this.changeCoreFailures >= this.autoChangeCoreMaxFailures) {
@@ -841,7 +842,7 @@ export class ClashViewModel {
           this.autoChangeCoreAlerted = true
           ClashViewModel.toast({ message: '核心连续崩溃，已暂停自动恢复，请检查配置与资源后重启应用', duration: 5000 })
         }
-        console.error(`[ClashLoad] ChangeCore blocked: 连续失败 ${this.changeCoreFailures} 次，已熔断`)
+        Logger.error('ClashViewModel', `[ClashLoad] ChangeCore blocked: 连续失败 ${this.changeCoreFailures} 次，已熔断`)
         return false
       }
     }
@@ -883,7 +884,7 @@ export class ClashViewModel {
       try {
         await vpnExtension.stopVpnExtensionAbility(vpnWant)
       } catch (error) {
-        console.error(`ClashViewModel.ChangeCore restart过程中VPN进程终止失败: ${JSON.stringify(error)}`)
+        Logger.error('ClashViewModel', `ClashViewModel.ChangeCore restart过程中VPN进程终止失败: ${String((error as Error)?.message || String(error))}`)
       }
       await this.waitPreviousCoreExit(1500)
     }
@@ -891,7 +892,7 @@ export class ClashViewModel {
       await vpnExtension.startVpnExtensionAbility(vpnWant)
     } catch (e) {
       // 不再 killAllProcesses：杀掉主进程会触发冷启动再拉核心，放大崩溃风暴；交给退避重试。
-      console.error(`ClashViewModel.ChangeCore 启动 VPN 扩展失败: ${JSON.stringify(e)}`)
+      Logger.error('ClashViewModel', `ClashViewModel.ChangeCore 启动 VPN 扩展失败: ${String((e as Error)?.message || String(e))}`)
       return false
     }
     // 用实际就绪信号替代固定 600ms 睡眠：vpn_ipc.lock 写入本次 requestId 且 IPC 可连即返回。
@@ -905,7 +906,7 @@ export class ClashViewModel {
       await sleep(100)
     }
     if (!result && restart) {
-      console.error(`[ClashLoad] ChangeCore 就绪超时 requestId=${requestId}`)
+      Logger.error('ClashViewModel', `[ClashLoad] ChangeCore 就绪超时 requestId=${requestId}`)
     }
     return result
   }
@@ -917,10 +918,10 @@ export class ClashViewModel {
       await sleep(100)
     }
     if (await this.checkVpnVpnAbility(this.vpnRequestId) && await this.socketProxy.isSocketReady()) {
-      console.info(`[ClashLoad] ensureCoreRunning 复用已就绪核心进程 requestId=${this.vpnRequestId}`)
+      Logger.info('ClashViewModel', `[ClashLoad] ensureCoreRunning 复用已就绪核心进程 requestId=${this.vpnRequestId}`)
       return true
     }
-    console.info('[ClashLoad] ensureCoreRunning 核心进程未就绪，重新启动')
+    Logger.info('ClashViewModel', '[ClashLoad] ensureCoreRunning 核心进程未就绪，重新启动')
     return await this.ChangeCore(coreType)
   }
 
@@ -933,23 +934,23 @@ export class ClashViewModel {
       const requestId = (await readText(lockPath)).trim()
       return requestId === String(reqId);
     } catch (error) {
-      console.error('ClashViewModel.checkVpnVpnAbility 检查文件vpn_ipc.lock是否存在失败：', error)
+      Logger.error('ClashViewModel', 'ClashViewModel.checkVpnVpnAbility 检查文件vpn_ipc.lock是否存在失败：', error)
       return false
     }
   }
 
   async loadProfileAndConfig(id: string, config: ClashConfig | null = null, params: ConfigExtendedParams | null= null){
-    console.info(`[ClashLoad] loadProfileAndConfig clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} profileId=${id}`)
+    Logger.info('ClashViewModel', `[ClashLoad] loadProfileAndConfig clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} profileId=${id}`)
     let result = await this.socketProxy.loadConfig({
       "profile-id": id,
       config: config ?? new ClashConfig(),
       params: params ?? {} as ConfigExtendedParams
     } as UpdateConfigParams)
     if (result != ""){
-      console.error(`[ClashLoad] 内核加载返回错误: ${result}`)
+      Logger.error('ClashViewModel', `[ClashLoad] 内核加载返回错误: ${result}`)
       ClashViewModel.toast({message: result, duration: 3000 })
     } else {
-      console.info(`[ClashLoad] 内核加载返回成功 profileId=${id}`)
+      Logger.info('ClashViewModel', `[ClashLoad] 内核加载返回成功 profileId=${id}`)
     }
     EventHub.sendEvent(EventKey.FetchProxyGroup, null)
   }
@@ -982,20 +983,20 @@ export class ClashViewModel {
     }
     // 避免与用户手动启停或 ChangeCore 重叠；restoreCoreAfterRestart 在 ChangeCore 结束后才进入，不会误拦恢复路径
     if (this.changeCoreInFlight || this.startVpnInFlight || this.stopVpnInFlight) {
-      console.warn(`ReStartVpn skipped: operation in flight (changeCore=${this.changeCoreInFlight}, start=${!!this.startVpnInFlight}, stop=${!!this.stopVpnInFlight})`)
+      Logger.warn('ClashViewModel', `ReStartVpn skipped: operation in flight (changeCore=${this.changeCoreInFlight}, start=${!!this.startVpnInFlight}, stop=${!!this.stopVpnInFlight})`)
       return
     }
     if (!force && this.isAutoRecoveryPaused()) {
-      console.warn('ReStartVpn skipped: auto recovery backoff or circuit breaker active')
+      Logger.warn('ClashViewModel', 'ReStartVpn skipped: auto recovery backoff or circuit breaker active')
       return
     }
     const now = Date.now()
     if (this.restartVpnInFlight) {
-      console.warn('ReStartVpn skipped: already in flight')
+      Logger.warn('ClashViewModel', 'ReStartVpn skipped: already in flight')
       return
     }
     if (!force && now - this.lastRestartVpnAt < this.restartVpnCooldownMs) {
-      console.warn(`ReStartVpn skipped: cooldown ${this.restartVpnCooldownMs}ms`)
+      Logger.warn('ClashViewModel', `ReStartVpn skipped: cooldown ${this.restartVpnCooldownMs}ms`)
       return
     }
     this.restartVpnInFlight = true
@@ -1005,19 +1006,19 @@ export class ClashViewModel {
       // 先等套接字并加载配置，再拉 TUN。配置未就绪时 StartTUN 会读空指针崩溃。
       const loaded = await this.ensureConfigLoaded('ReStartVpn')
       if (!loaded) {
-        console.error('ReStartVpn: 核心配置未加载，跳过 startClash')
+        Logger.error('ClashViewModel', 'ReStartVpn: 核心配置未加载，跳过 startClash')
         return
       }
       await this.loadVpnOptions()
       try {
         await this.socketProxy.stopClash()
       } catch (e) {
-        console.warn(`ReStartVpn stopClash: ${(e as Error).message}`)
+        Logger.warn('ClashViewModel', `ReStartVpn stopClash: ${(e as Error).message}`)
       }
       const restarted = await this.socketProxy.startClash()
       if (!restarted) {
         this.vpnStarted = false
-        console.error('ReStartVpn: startClash 返回失败')
+        Logger.error('ClashViewModel', 'ReStartVpn: startClash 返回失败')
         cardManager.pushCartProxyMode(false, 'VPN 恢复失败，请重试')
         EventHub.sendEvent(EventKey.StopedClash)
       } else {
@@ -1027,7 +1028,7 @@ export class ClashViewModel {
         try {
           runTime = Number(await this.getRuntime())
         } catch (e) {
-          console.warn(`ReStartVpn getRuntime failed: ${(e as Error)?.message ?? String(e)}`)
+          Logger.warn('ClashViewModel', `ReStartVpn getRuntime failed: ${(e as Error)?.message ?? String(e)}`)
         }
         this.startProxyTimer(Number.isFinite(runTime) ? runTime : 0)
         EventHub.sendEvent(EventKey.StartedClash)
@@ -1059,13 +1060,13 @@ export class ClashViewModel {
   async ensureConfigLoaded(caller: string): Promise<boolean> {
     const sockReady = await this.waitForCoreSocket()
     if (!sockReady) {
-      console.error(`ensureConfigLoaded ${caller}: clash_go.sock 不可用`)
+      Logger.error('ClashViewModel', `ensureConfigLoaded ${caller}: clash_go.sock 不可用`)
       return false
     }
     if (await this.vpnConfigIsLoad()) {
       return true
     }
-    console.warn(`ensureConfigLoaded ${caller}: 配置未加载，开始重新加载`)
+    Logger.warn('ClashViewModel', `ensureConfigLoaded ${caller}: 配置未加载，开始重新加载`)
     const loaded = await this.loadConfig(false, caller)
     if (loaded) {
       EventHub.sendEvent(EventKey.FetchProxyGroup)
@@ -1083,11 +1084,11 @@ export class ClashViewModel {
     }
     const profiles = await this.getProfiles()
     if (profiles.length === 0) {
-      console.warn(`waitForProxyGroups ${caller}: 数据库暂无配置`)
+      Logger.warn('ClashViewModel', `waitForProxyGroups ${caller}: 数据库暂无配置`)
       return []
     }
     if (!(await this.ensureConfigLoaded(caller))) {
-      console.warn(`waitForProxyGroups ${caller}: 内核配置未就绪`)
+      Logger.warn('ClashViewModel', `waitForProxyGroups ${caller}: 内核配置未就绪`)
       return []
     }
     const mode = AppStorage.get<ClashConfig>('clashConfig')?.mode ?? ProxyMode.Rule
@@ -1102,7 +1103,7 @@ export class ClashViewModel {
     }
     const loaded = await this.ensureConfigLoaded(caller)
     if (!loaded) {
-      console.error(`restoreCoreAfterRestart ${caller}: 核心配置未加载`)
+      Logger.error('ClashViewModel', `restoreCoreAfterRestart ${caller}: 核心配置未加载`)
     }
   }
 
@@ -1131,7 +1132,7 @@ export class ClashViewModel {
       if (msg.includes('VPN服务未启动') || msg.toLowerCase().includes('connection refused')) {
         return false
       }
-      console.warn(`queryActualRunning uncertain err=${msg}, keep local vpnStarted=${this.vpnStarted}`)
+      Logger.warn('ClashViewModel', `queryActualRunning uncertain err=${msg}, keep local vpnStarted=${this.vpnStarted}`)
       return this.vpnStarted
     }
   }
@@ -1167,7 +1168,7 @@ export class ClashViewModel {
       cardManager.pushCartProxyMode(running)
     }
     if (prev !== running) {
-      console.info(`[StateSync] ${caller}: vpnStarted ${prev} -> ${running}`)
+      Logger.info('ClashViewModel', `[StateSync] ${caller}: vpnStarted ${prev} -> ${running}`)
       if (running) {
         void this.getRuntime().then((rt: string | number | boolean | undefined) => {
           const ts = Number(rt)
@@ -1225,7 +1226,7 @@ export class ClashViewModel {
     const loaded = await this.ensureConfigLoaded('StartVpn')
     if (!loaded) {
       this.vpnStarted = false
-      console.error('StartVpn: 核心配置未加载，取消启动隧道')
+      Logger.error('ClashViewModel', 'StartVpn: 核心配置未加载，取消启动隧道')
       ClashViewModel.toast({ message: '核心配置未加载成功,请重新启动', duration: 3000 })
       cardManager.pushCartProxyMode(false, '核心配置未加载成功,请重新启动')
       EventHub.sendEvent(EventKey.StopedClash)
@@ -1237,7 +1238,7 @@ export class ClashViewModel {
       await this.loadVpnOptions()
     } catch (e) {
       this.vpnStarted = false
-      console.error(`StartVpn: loadVpnOptions 失败 err=${(e as Error)?.message ?? String(e)}`)
+      Logger.error('ClashViewModel', `StartVpn: loadVpnOptions 失败 err=${(e as Error)?.message ?? String(e)}`)
       ClashViewModel.toast({ message: 'VPN 参数下发失败,请重试', duration: 3000 })
       cardManager.pushCartProxyMode(false, 'VPN 参数下发失败')
       EventHub.sendEvent(EventKey.StopedClash)
@@ -1254,13 +1255,13 @@ export class ClashViewModel {
         result = await this.socketProxy.startClash()
       }
     } catch (e) {
-      console.error(`StartVpn: startClash RPC 异常 err=${(e as Error)?.message ?? String(e)}`)
+      Logger.error('ClashViewModel', `StartVpn: startClash RPC 异常 err=${(e as Error)?.message ?? String(e)}`)
       result = false
     }
 
     this.vpnStarted = result === true
     if (!this.vpnStarted) {
-      console.error('StartVpn: 隧道启动未获核心确认，回滚开关与卡片状态')
+      Logger.error('ClashViewModel', 'StartVpn: 隧道启动未获核心确认，回滚开关与卡片状态')
       this.proxyStartedTimer.reset()
       cardManager.pushCartProxyMode(false, 'VPN 启动失败，请重试')
       ClashViewModel.toast({ message: 'VPN 启动失败,请检查网络后重试', duration: 3000 })
@@ -1275,7 +1276,7 @@ export class ClashViewModel {
     try {
       runTime = await this.getRuntime()
     } catch (e) {
-      console.warn(`StartVpn getRuntime failed: ${(e as Error)?.message ?? String(e)}`)
+      Logger.warn('ClashViewModel', `StartVpn getRuntime failed: ${(e as Error)?.message ?? String(e)}`)
     }
     hilog.info(0x001, "EntryAbility", "StartVpn时间戳: " + runTime)
     // 统一走单例计时器入口（Timer.start 内部先清旧 interval），避免与广播侧双计时器并发刷新
@@ -1318,7 +1319,7 @@ export class ClashViewModel {
       const blackApps = await accessControlRdb.getAppsByDomain('BLACK', 'name');
       // 提取出处于“选中”状态的包名
       const rejectList = blackApps.filter(a => a.isSelected).map(a => a.package_name);
-      console.log(`AccessControl 将加载 acceptList ${acceptList.length} 个，rejectList ${rejectList.length} 个`)
+      Logger.info('ClashViewModel', `AccessControl 将加载 acceptList ${acceptList.length} 个，rejectList ${rejectList.length} 个`)
       const accessControl = {
         tunIp : clashConfig?.tun?.["tun-ip"],
         // Capture IPv6 at the VPN layer even when Mihomo DNS/outbound IPv6 remains disabled.
@@ -1380,10 +1381,10 @@ export class ClashViewModel {
         new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000))
       ])
       if (!confirmed) {
-        console.warn('StopVpn stopClash 超时未确认，已按本地关闭流程收尾')
+        Logger.warn('ClashViewModel', 'StopVpn stopClash 超时未确认，已按本地关闭流程收尾')
       }
     } catch (e) {
-      console.warn(`StopVpn stopClash 异常: ${(e as Error)?.message ?? String(e)}`)
+      Logger.warn('ClashViewModel', `StopVpn stopClash 异常: ${(e as Error)?.message ?? String(e)}`)
     }
     // 等 :vpn 侧 stopTun + vpnConnection.destroy 完成（或超时兜底）后再查询出口 IP
     EventHub.sendEvent(EventKey.StopedClash)
@@ -1400,7 +1401,7 @@ export class ClashViewModel {
   // 校验是否配置成功
   async vpnConfigIsLoad(){
     const flag = await this.socketProxy.vpnConfigIsLoad()
-    console.info(`[ClashLoad] vpnConfigIsLoad clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} loaded=${flag}`)
+    Logger.info('ClashViewModel', `[ClashLoad] vpnConfigIsLoad clashCore=${AppStorage.get<AppConfig>("appConfig")?.clashCore} loaded=${flag}`)
     return flag
   }
 
@@ -1410,16 +1411,16 @@ export class ClashViewModel {
     const loaded = await this.loadConfig(false, 'initProfile')
     EventHub.sendEvent(EventKey.FetchProxyGroup)
     if (loaded) {
-      console.info("ClashViewModel.initProfile 初始化成功");
+      Logger.info('ClashViewModel', "ClashViewModel.initProfile 初始化成功");
     } else {
-      console.error("ClashViewModel.initProfile 配置未加载成功");
+      Logger.error('ClashViewModel', "ClashViewModel.initProfile 配置未加载成功");
     }
   }
 
   proxyGroups :ProxyGroup[] = []
 
   async loadConfig(patch: boolean = true, name?: string): Promise<boolean> {
-    console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置开始加载`)
+    Logger.info('ClashViewModel', `ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置开始加载`)
     let appConfig = AppStorage.get<AppConfig>("appConfig") || cardManager.getAppConfig()
     let clashConfig = AppStorage.get<ClashConfig>("clashConfig") || cardManager.getClashConfig()
     const profileId = appConfig?.currentProfileId ?? ""
@@ -1434,13 +1435,13 @@ export class ClashViewModel {
         profileSize = (await fs.stat(profilePath)).size
       }
     } catch (e) {
-      console.error(`[ClashLoad] 检查配置文件失败 path=${profilePath} err=${describeCaught(e as Error)}`)
+      Logger.error('ClashViewModel', `[ClashLoad] 检查配置文件失败 path=${profilePath} err=${describeCaught(e as Error)}`)
     }
-    console.info(`[ClashLoad] 开始 caller=${name} patch=${patch} clashCore=${appConfig?.clashCore} profileId=${profileId} profileName=${profile?.name} profileType=${profile?.type} path=${profilePath} exists=${profileExists} size=${profileSize}`)
+    Logger.info('ClashViewModel', `[ClashLoad] 开始 caller=${name} patch=${patch} clashCore=${appConfig?.clashCore} profileId=${profileId} profileName=${profile?.name} profileType=${profile?.type} path=${profilePath} exists=${profileExists} size=${profileSize}`)
     // 当前配置的本地文件尚未生成时（首次导入/刚切换订阅），先下载补齐再交给内核加载，
     // 避免内核 read_to_string 直接报 "读取配置失败: No such file or directory (os error 2)"。
     if (!profileExists && profile && profile.type === ProfileType.Url) {
-      console.warn(`[ClashLoad] 当前配置本地文件缺失，尝试下载补齐 caller=${name} profileId=${profileId}`)
+      Logger.warn('ClashViewModel', `[ClashLoad] 当前配置本地文件缺失，尝试下载补齐 caller=${name} profileId=${profileId}`)
       try {
         await this.updateProfileConfig(profileId)
         profileExists = await fs.access(profilePath)
@@ -1448,11 +1449,11 @@ export class ClashViewModel {
           profileSize = (await fs.stat(profilePath)).size
         }
       } catch (e) {
-        console.error(`[ClashLoad] 补齐当前配置失败 caller=${name} err=${describeCaught(e as Error)}`)
+        Logger.error('ClashViewModel', `[ClashLoad] 补齐当前配置失败 caller=${name} err=${describeCaught(e as Error)}`)
       }
     }
     if (!profileExists) {
-      console.error(`[ClashLoad] 当前配置本地文件不存在，跳过内核加载 caller=${name} profileId=${profileId} path=${profilePath}`)
+      Logger.error('ClashViewModel', `[ClashLoad] 当前配置本地文件不存在，跳过内核加载 caller=${name} profileId=${profileId} path=${profilePath}`)
       return false
     }
     // GEOIP / GEOSITE / ASN 规则依赖本地数据库；首次加载前补齐即可，避免每次 loadConfig 重复扫描。
@@ -1460,7 +1461,7 @@ export class ClashViewModel {
       try {
         await this.initGeoIp()
       } catch (e) {
-        console.error(`[ClashLoad] 补齐内置 GEO 资源失败 caller=${name} err=${describeCaught(e as Error)}`)
+        Logger.error('ClashViewModel', `[ClashLoad] 补齐内置 GEO 资源失败 caller=${name} err=${describeCaught(e as Error)}`)
       }
     }
     await this.logGeoFiles(home)
@@ -1474,15 +1475,15 @@ export class ClashViewModel {
       } as ConfigExtendedParams)
       const loaded = await this.vpnConfigIsLoad()
       if (!loaded) {
-        console.error(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载后内核仍未就绪`)
-        console.error(`[ClashLoad] 内核仍未就绪 caller=${name} clashCore=${appConfig?.clashCore} profileId=${profileId} path=${profilePath} exists=${profileExists} size=${profileSize}`)
+        Logger.error('ClashViewModel', `ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载后内核仍未就绪`)
+        Logger.error('ClashViewModel', `[ClashLoad] 内核仍未就绪 caller=${name} clashCore=${appConfig?.clashCore} profileId=${profileId} path=${profilePath} exists=${profileExists} size=${profileSize}`)
         return false
       }
-      console.info(`ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)
+      Logger.info('ClashViewModel', `ClashViewModel.loadConfig 调用方：${name} patch：${patch} 配置加载成功`)
       return true
     } catch (e) {
-      console.error('ClashViewModel.loadConfig 配置加载失败：', e)
-      console.error(`[ClashLoad] loadConfig 异常 caller=${name} err=${describeCaught(e as Error)}`)
+      Logger.error('ClashViewModel', 'ClashViewModel.loadConfig 配置加载失败：', e)
+      Logger.error('ClashViewModel', `[ClashLoad] loadConfig 异常 caller=${name} err=${describeCaught(e as Error)}`)
       return false
     }
   }
@@ -1494,7 +1495,7 @@ export class ClashViewModel {
     if (!resourceDir) {
       throw new Error('GEO 初始化失败：resourceDir 不可用')
     }
-    console.info(`[ClashLoad] initGeoIp home=${home} resourceDir=${resourceDir}`)
+    Logger.info('ClashViewModel', `[ClashLoad] initGeoIp home=${home} resourceDir=${resourceDir}`)
     for (const name of Object.keys(geoFileNames)) {
       const fileName = geoFileName(name)
       const sourcePath = `${resourceDir}/${fileName}`
@@ -1511,12 +1512,12 @@ export class ClashViewModel {
       try {
         destinationExists = await fs.access(destinationPath)
       } catch (e) {
-        console.warn(`[ClashLoad] GEO 检查现有文件失败 file=${fileName} err=${caughtDescription(e as Error)}`)
+        Logger.warn('ClashViewModel', `[ClashLoad] GEO 检查现有文件失败 file=${fileName} err=${caughtDescription(e as Error)}`)
       }
       if (destinationExists) {
         const invalidReason = await geoContentError(destinationPath, fileName)
         if (invalidReason.length === 0) {
-          console.info(`[ClashLoad] GEO 保留现有文件 file=${fileName} bundledBytes=${sourceSize}`)
+          Logger.info('ClashViewModel', `[ClashLoad] GEO 保留现有文件 file=${fileName} bundledBytes=${sourceSize}`)
           continue
         }
         let destSize = -1
@@ -1524,20 +1525,20 @@ export class ClashViewModel {
           destSize = (await fs.stat(destinationPath)).size
         } catch (_) {
         }
-        console.warn(`[ClashLoad] GEO 现有文件损坏，使用内置资源恢复 file=${fileName} destBytes=${destSize} bundledBytes=${sourceSize} reason=${invalidReason}`)
+        Logger.warn('ClashViewModel', `[ClashLoad] GEO 现有文件损坏，使用内置资源恢复 file=${fileName} destBytes=${destSize} bundledBytes=${sourceSize} reason=${invalidReason}`)
         try {
           await fs.unlink(destinationPath)
         } catch (_) {
         }
       }
       await copyFileInChunks(sourcePath, destinationPath)
-      console.info(`[ClashLoad] GEO 分块复制完成 file=${fileName} bytes=${sourceSize}`)
+      Logger.info('ClashViewModel', `[ClashLoad] GEO 分块复制完成 file=${fileName} bytes=${sourceSize}`)
     }
     // 旧版本残留不再被 meow 使用，也避免新版再次复制同一份 GeoSite/ASN 数据。
     for (const name of ['geoip.metadb', 'GeoIP.dat', 'GeoSite.dat', 'ASN.mmdb', 'country.mmdb']) {
       try {
         await fs.unlink(`${home}/${name}`)
-        console.info(`[ClashLoad] GEO 清理旧副本 file=${name}`)
+        Logger.info('ClashViewModel', `[ClashLoad] GEO 清理旧副本 file=${name}`)
       } catch (_) {
       }
     }
@@ -1554,12 +1555,12 @@ export class ClashViewModel {
       try {
         if (await fs.access(path)) {
           const size = (await fs.stat(path)).size
-          console.info(`[ClashLoad] geo ${name} exists size=${size} path=${path}`)
+          Logger.info('ClashViewModel', `[ClashLoad] geo ${name} exists size=${size} path=${path}`)
         } else {
-          console.error(`[ClashLoad] geo ${name} missing path=${path}`)
+          Logger.error('ClashViewModel', `[ClashLoad] geo ${name} missing path=${path}`)
         }
       } catch (e) {
-        console.error(`[ClashLoad] geo ${name} 检查失败 path=${path} err=${describeCaught(e as Error)}`)
+        Logger.error('ClashViewModel', `[ClashLoad] geo ${name} 检查失败 path=${path} err=${describeCaught(e as Error)}`)
       }
     }
   }

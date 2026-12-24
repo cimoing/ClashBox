@@ -29,7 +29,7 @@ export function Xb_GetResourceString(resource: Resource | string | undefined , _
   try {
     return context.resourceManager.getStringSync(resource.id);
   } catch (error) {
-    console.error(`getStringSync failed: ${JSON.stringify(error)}`);
+    console.error(`getStringSync failed: ${String((error as Error)?.message || String(error))}`);
     return ""
   }
 }

@@ -44,7 +44,7 @@ export function getUpdateInfo(): Promise<Release> {
           }
         } else {
           reject(new Error('返回值不是string'))
-          hilog.info(0xFF00, "UpdateTestTag", "返回值不是string%{public}s")
+          hilog.info(0xFF00, "UpdateTestTag", "返回值不是 string 类型")
         }
       } else {
         reject(new Error(JSON.stringify(err)))

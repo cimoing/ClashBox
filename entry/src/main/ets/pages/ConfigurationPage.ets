@@ -803,7 +803,7 @@ struct ConfigurationPage {
       }
     } catch (e) {
       this.rollbackProfileSelection(previousProfileId, previousProfileName)
-      console.debug("loadConfigList", e.message, JSON.stringify(e))
+      console.debug("loadConfigList", e.message, String((e as Error)?.message || String(e)))
       console.error(`[ClashLoad] 配置页加载异常 name=${item.configName} err=${e.message} text=${String(e)}`)
       Xb_ToastUtil.showToast({message: `${getResourceString($r('app.string.failed_load_config'), this)}` + (e.message || e), duration: 3000 })
     }
@@ -983,7 +983,7 @@ struct ConfigurationPage {
       fs.closeSync(file);
       hilog.info(0xC014, componentName, `将背景图写入沙箱中并获取: ${filePath}`)
     } catch (e) {
-      hilog.error(0xC014, componentName, `error: ${JSON.stringify(e)}`)
+      hilog.error(0xC014, componentName, `error: ${String((e as Error)?.message || String(e))}`)
     }
 
     // TODO 构造分享数据 AppLink 携带订阅 URL 完成 => 应用直达订阅分享
@@ -1099,7 +1099,7 @@ struct ConfigurationPage {
     try {
       Xb_Share.immersiveDisablingListening('all')
     } catch (e) {
-      hilog.error(0xC014, componentName, `选中项变更取消监听分享 - error: ${JSON.stringify(e)}`)
+      hilog.error(0xC014, componentName, `选中项变更取消监听分享 - error: ${String((e as Error)?.message || String(e))}`)
     }
     await this.openShare()
   }

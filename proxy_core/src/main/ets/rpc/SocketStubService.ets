@@ -1,3 +1,4 @@
+import { Logger } from '../utils/Logger'
 import { socket } from '@kit.NetworkKit';
 import { common } from '@kit.AbilityKit';
 import { CommonVpnService } from './CommonVpnService';
@@ -34,7 +35,7 @@ export class SocketStubService {
           this.clientPool.set(client.clientId, client);
           client.on("message", (value: socket.LocalSocketMessageInfo) => {
             this.vpnService.onRemoteMessageRequest(client, value).catch((e: Error) => {
-              console.error(`SocketStubService onRemoteMessageRequest failed: ${e?.message ?? String(e)}`)
+              Logger.error('SocketStub', `SocketStubService onRemoteMessageRequest failed: ${e?.message ?? String(e)}`)
             })
           })
           client.on('close', () => {
@@ -46,7 +47,7 @@ export class SocketStubService {
       })
       await this.lockVpn(requestId)
     } catch (e) {
-      console.error("socket failure", e.message)
+      Logger.error('SocketStub', "socket failure", e.message)
       // 启动失败也清理残留文件, 避免下一次 startService 同样被旧文件阻塞
       await this.removeIfExists(this.vpnService.context.filesDir + '/ClashBox.sock')
       await this.removeIfExists(this.vpnService.context.filesDir + '/clash_go.sock')
@@ -71,10 +72,10 @@ export class SocketStubService {
     try {
       if (await fileIo.access(path)) {
         await fileIo.unlink(path)
-        console.log("SocketStubService 清理残留文件: " + path)
+        Logger.info('SocketStub', "SocketStubService 清理残留文件: " + path)
       }
     } catch (e) {
-      console.warn(`SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
+      Logger.warn('SocketStub', `SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
     }
   }
   /** onDestroy 不 await 异步清理，进程可能先被回收；同步删除保证锁文件与 socket 在回调返回前清理完毕。 */
@@ -82,10 +83,10 @@ export class SocketStubService {
     try {
       if (fileIo.accessSync(path, fileIo.AccessModeType.EXIST)) {
         fileIo.unlinkSync(path)
-        console.log("SocketStubService 清理残留文件: " + path)
+        Logger.info('SocketStub', "SocketStubService 清理残留文件: " + path)
       }
     } catch (e) {
-      console.warn(`SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
+      Logger.warn('SocketStub', `SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
     }
   }
   async destroy(){
@@ -106,12 +107,12 @@ export class SocketStubService {
       try {
         this.server.off('connect')
       } catch (e) {
-        console.warn(`SocketStubService destroy off connect failed: ${(e as Error).message}`)
+        Logger.warn('SocketStub', `SocketStubService destroy off connect failed: ${(e as Error).message}`)
       }
       try {
         this.vpnService.stopVpn()
       } catch (e) {
-        console.warn(`SocketStubService destroy stopVpn failed: ${(e as Error).message}`)
+        Logger.warn('SocketStub', `SocketStubService destroy stopVpn failed: ${(e as Error).message}`)
       }
       const socketPath = this.vpnService.context.filesDir + '/ClashBox.sock'
       const goPath = this.vpnService.context.filesDir + '/clash_go.sock'
@@ -120,7 +121,7 @@ export class SocketStubService {
         this.removeIfExistsSync(path)
       }
     } catch (e) {
-      console.error(`SocketStubService destroy failed: ${(e as Error).message}`)
+      Logger.error('SocketStub', `SocketStubService destroy failed: ${(e as Error).message}`)
     }
   }
 }

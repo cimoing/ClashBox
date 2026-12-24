@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core/src/main/ets/utils/Logger'
 
 import { distributedKVStore } from "@kit.ArkData";
 
@@ -32,7 +33,7 @@ export class AccessControlCompatibleMerger {
         return new Set(packageNames);
       }
     } catch (e) {
-      console.error(`AccessControlMerger: 解析导入列表数据失败: ${listString}`, e);
+      Logger.error('AccessControlCompatibleUtil', `AccessControlMerger: 解析导入列表数据失败: ${listString}`, e);
     }
     return new Set<string>();
   }

@@ -130,7 +130,7 @@ export struct Xb_Studio {
           this.navPageBackgroundColor = ctxParam.pageBackgroundColor
           this.topRect = ctxParam.topRectHeight
         } catch (e) {
-          console.log(`XbStudio#onReady Navigate onReady catch exception: ${JSON.stringify(e)}`)
+          console.log(`XbStudio#onReady Navigate onReady catch exception: ${String((e as Error)?.message || String(e))}`)
         }
       }
     })

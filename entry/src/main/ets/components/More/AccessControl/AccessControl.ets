@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { MoreTop } from '../MoreTopBuilder'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import {
@@ -213,7 +214,7 @@ export struct AccessControl {
                         this.selectedDeletePkgNames = new Set(
                           this.appListData.map(a => a.package_name)
                         );
-                        console.debug(`Select 删除选中数量: ${this.selectedDeletePkgNames.size}`);
+                        Logger.debug('AccessControl', `删除选中数量: ${this.selectedDeletePkgNames.size}`);
                         this.loadAppsInfo();
                       } else {
                         // 如果当前已经选中了删除项 -> 全不选
@@ -293,7 +294,7 @@ export struct AccessControl {
                     const success = await accessControlRdb.toggleSelection(item.package_name, domain)
                     if (success) {
                       this.loadAppsInfo().then(() => {
-                        console.debug(`AccessControl #onClick ${item.name}: ${item.isSelected}`)
+                        Logger.debug('AccessControl', `选择变更 ${item.name}: ${item.isSelected}`)
                         // 更新全选复选框列表
                         if (this.selectedPkgNames.has(item.package_name)) {
                           // 取消：移除列表
@@ -597,7 +598,7 @@ export struct AccessControl {
         iconBackgroundColor: undefined,
         theBackgroundColor: $r('app.color.container_background'),
         onCheck: () => {
-          console.log(`AccessControl 点击 #deleteApp ${id}`)
+          Logger.debug('AccessControl', `点击删除应用条目 ${id}`)
           this.selectedPkgNames.add(item.package_name)
           this.deleteApp(id, item)
         }
@@ -618,7 +619,7 @@ export struct AccessControl {
           .map(a => a.package_name)
       )
       this.initialized = true
-      console.debug(`AccessControl #aboutToAppear 访问控制页面数据加载完成: ${this.initialized}`)
+      Logger.debug('AccessControl', `访问控制页面数据加载完成: ${this.initialized}`)
     })
   }
 
@@ -645,7 +646,7 @@ export struct AccessControl {
             .map(a => a.package_name)
         )
         this.initialized = true
-        console.debug(`AccessControl #aboutToAppear 访问控制页面数据加载完成: ${this.initialized}`)
+        Logger.debug('AccessControl', `访问控制页面数据加载完成: ${this.initialized}`)
       })
     })
   }
@@ -686,7 +687,7 @@ export struct AccessControl {
       }
       // 业务规则检查：不能添加自身
       if (newPackageName === this.getUIContext().getHostContext()!.applicationInfo.name) {
-        console.debug("AccessControl 不能添加当前应用自身到控制列表");
+        Logger.debug('AccessControl', '不能添加当前应用自身到控制列表');
         Xb_ToastUtil.showToast({ message: $r('app.string.cannot_add_self') })
         return;
       }
@@ -725,9 +726,9 @@ export struct AccessControl {
           isSelected: this.appListData[this.currentIndex].isSelected // 保持当前选中状态
         }
         // 刷新对应列表UI
-        console.debug(`AccessControl 当前编辑序号：${this.currentIndex} 图标长度：${this.appListData[this.currentIndex].iconUintArr?.length}`);
+        Logger.debug('AccessControl', `当前编辑序号：${this.currentIndex}`);
         this.appListData.splice(this.currentIndex, 1, newApp)
-        console.debug(`AccessControl 序号：${this.currentIndex} 图标长度：${this.appListData[this.currentIndex].iconUintArr?.length}`);
+        Logger.debug('AccessControl', `当前编辑序号：${this.currentIndex}`);
         // 调用数据库更新，会自动同步黑白名单中的所有记录
         await accessControlRdb.updateAppBasicInfo(originalPkg, newApp)
       }
@@ -746,7 +747,7 @@ export struct AccessControl {
       this.kvDialogController.close()
 
     } catch (error) {
-      console.error('AccessControl saveApp 失败:', error)
+      Logger.error('AccessControl', 'saveApp 失败', error)
       Xb_ToastUtil.showToast({ message: $r('app.string.save_failed') })
     }
   }
@@ -762,33 +763,15 @@ export struct AccessControl {
       const sortBy = this.appConfig.accessControlSort === 'name' ? 'name' : 'time'
       // 直接查询数据库，数据库已处理排序和选中状态
       let rawApps = await accessControlRdb.getAppsByDomain(domain, sortBy)
-      console.debug(`[AccessControl] 原始数据加载完成，共 ${rawApps.length} 条, ${JSON.stringify(rawApps.map(item => item.isSelected))}`)
-      rawApps.forEach((app, index) => {
-        // 只打印前 5 条，防止控制台刷屏
-        if (index < 5) {
-          console.debug(`AccessControl [DEBUG App ${index}] 包名: ${app.package_name} 状态：${app.isSelected}`)
-          if (app.iconUintArr) {
-            console.debug(`AccessControl [DEBUG App ${index}] 图标数据存在，长度: ${app.iconUintArr.length}, 类型: ${typeof app.iconUintArr}`)
-            // 如果图标数组长度为 0，将其强制置为 undefined
-            if (app.iconUintArr.length === 0) {
-              console.warn(`AccessControl [DEBUG App ${index}] 警告：检测到空图标数组，已强制置空以防止闪退！`)
-              app.iconUintArr = undefined
-            }
-          } else {
-            console.log(`AccessControl [DEBUG App ${index}] 图标数据为 null 或 undefined`)
-          }
-        } else {
-          // 简单遍历检查是否有空数组
-          if (app.iconUintArr && app.iconUintArr.length === 0) {
-            console.warn(`[AccessControl] 警告：发现第 ${index} 条数据 (${app.package_name}) 包含空图标数组`)
-            app.iconUintArr = undefined
-          }
+      Logger.debug('AccessControl', `访问控制列表加载完成，共 ${rawApps.length} 条`)
+      rawApps.forEach((app) => {
+        if (app.iconUintArr && app.iconUintArr.length === 0) {
+          app.iconUintArr = undefined
         }
       })
       this.appListData = rawApps
-      console.debug(`AccessControl #loadAppsInfo 数据处理完毕`)
     } catch (e) {
-      console.error(`AccessControl loadAppsInfo 错误: ${JSON.stringify(e)}`)
+      Logger.error('AccessControl', 'loadAppsInfo 失败', e)
     }
   }
 
@@ -839,7 +822,7 @@ export struct AccessControl {
         }
       })
     } catch (error) {
-      console.error('删除失败:', error)
+      Logger.error('AccessControl', '删除失败', error)
       Xb_ToastUtil.showToast({ message: '删除失败' })
     }
   }
@@ -969,10 +952,10 @@ export struct AccessControl {
       await Xb_FileUtils.exportDataByFile<AccessConfigExport>(fileName, config, this.getUIContext().getHostContext()!)
 
       Xb_ToastUtil.showToast({ message: $r('app.string.export_success') })
-      console.log(`AccessControl 配置文件导出成功`)
+      Logger.info('AccessControl', '配置文件导出成功')
     } catch (e) {
       Xb_ToastUtil.showToast({ message: $r('app.string.export_failed') })
-      console.error(`AccessControl 配置文件导出失败: ${JSON.stringify(e)}`)
+      Logger.error('AccessControl', '配置文件导出失败', e)
     }
   }
 
@@ -1034,7 +1017,7 @@ export struct AccessControl {
       this.loadAppsInfo()
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : '未知错误'
-      hilog.error(0x0000, 'AccessControl', `导入失败: ${JSON.stringify(error)}`)
+      Logger.error('AccessControl', '导入失败', error)
       Xb_ToastUtil.showToast({
         message: Xb_GetResourceString($r('app.string.import_failed'), this) + errorMessage
       })

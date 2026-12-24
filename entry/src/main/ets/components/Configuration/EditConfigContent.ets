@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { UIConfig } from "../../entryability/AppState"
 import { BindSheetTitleCustomBuilderMenu, CustomConfirmDialog } from "../Common/Common"
 import {
@@ -69,7 +70,6 @@ struct EditConfigContent {
     // 回调函数
     onContentChange: (content: string) => {
       this.configStr = content;
-      console.log(`WebCodeEditor 初始文本长度：${this.lastConfigStrLength}，编辑文本：${JSON.stringify(content)}`)
       if (this.lastConfigStrLength !== content.length) {
         if (this.fileMenus.filter(i => i === this.saveMenus).length <= 0) {
           // 新增`保存配置`菜单按钮
@@ -84,26 +84,26 @@ struct EditConfigContent {
           }
         }
       }
-      console.info('WebCodeEditor 内容已更新');
+      Logger.info('EditConfigContent', 'WebCodeEditor 内容已更新');
     },
     onEditingChange: (isEditing: boolean) => {
-      console.info(`WebCodeEditor 编辑状态: ${isEditing}`);
+      Logger.info('EditConfigContent', `WebCodeEditor 编辑状态: ${isEditing}`);
     },
     onSelectionChange: (selection) => {
-      console.info(`WebCodeEditor 选中文本: ${selection.text}`);
+      Logger.info('EditConfigContent', `WebCodeEditor 选中文本: ${selection.text}`);
     },
     onSave: () => {
-      console.info('WebCodeEditor 保存操作触发');
+      Logger.info('EditConfigContent', 'WebCodeEditor 保存操作触发');
       // 这里其实在网页内没写 (
       // this.saveConfigContent()
     },
     // 就绪回调
     onReady: () => {
-      console.info('WebCodeEditor 就绪');
+      Logger.info('EditConfigContent', 'WebCodeEditor 就绪');
     },
     // 错误回调
     onError: (error: string) => {
-      console.error(`WebCodeEditor 错误: ${error}`);
+      Logger.error('EditConfigContent', `WebCodeEditor 错误: ${error}`);
     }
   };
 
@@ -186,9 +186,9 @@ struct EditConfigContent {
       // 接收信息
       try {
         const params: string = ctx?.pathInfo?.param as string
-        console.log('ClashBox #EditConfigContent #onReady 编辑配置页接收的params：', params)
+        Logger.info('EditConfig', '编辑配置页接收参数长度', (params ?? '').length)
       } catch (e) {
-        console.log(`ClashBox#ImportConfigFromFile#onReady Navigate onReady catch exception: ${JSON.stringify(e)}`)
+        Logger.warn('EditConfig', '编辑配置页 onReady 参数解析异常', e)
       }
     })
     .animation({ duration: this.uiConfig.animationSpeed , curve: Curve.Ease })
@@ -200,7 +200,7 @@ struct EditConfigContent {
       // 先从 WebView 强制获取最新内容
       const latestContent = await this.commManager.sendCommand('getContent');
       const newConfigStr = latestContent as string;
-      console.info("EditConfig #saveConfigContent newConfigStr size is:" + newConfigStr.length);
+      Logger.info('EditConfigContent', "EditConfig #saveConfigContent newConfigStr size is:" + newConfigStr.length);
       this.configStr = newConfigStr;
 
       //  创建指定编码的编码器
@@ -211,22 +211,22 @@ struct EditConfigContent {
       // 获取上下文路径
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const sandPath = context.filesDir + `/ClashBox/profiles/` + this.currentTouchConfigData.configId + '/config.yaml';
-      console.debug("EditConfig #saveConfigContent sandPath:" + sandPath);
+      Logger.debug('EditConfigContent', "EditConfig #saveConfigContent sandPath:" + sandPath);
       const sandboxUri = fileUri.getUriFromPath(sandPath);
-      console.debug("EditConfig #saveConfigContent sandboxUri:" + sandboxUri);
+      Logger.debug('EditConfigContent', "EditConfig #saveConfigContent sandboxUri:" + sandboxUri);
 
       // 添加 TRUNC 标志，确保覆盖写入时清空旧文件内容
       const fileModify = fileIo.openSync(
         sandboxUri,
         fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC
       );
-      console.debug("EditConfig #saveConfigContent file fd:" + fileModify.fd);
+      Logger.debug('EditConfigContent', "EditConfig #saveConfigContent file fd:" + fileModify.fd);
       const writeLen = fileIo.writeSync(fileModify.fd, newConfigStr);
-      console.info("EditConfig #saveConfigContent write data to file succeed, writeLen:" + writeLen);
+      Logger.info('EditConfigContent', "EditConfig #saveConfigContent write data to file succeed, writeLen:" + writeLen);
       fileIo.closeSync(fileModify.fd);
-      console.debug("EditConfig #saveConfigContent file closed");
+      Logger.debug('EditConfigContent', "EditConfig #saveConfigContent file closed");
     } catch (error) {
-      console.error(`EditConfig #saveConfigContent 保存配置文本时错误，message: ${(error as Error).message}`);
+      Logger.error('EditConfigContent', `EditConfig #saveConfigContent 保存配置文本时错误，message: ${(error as Error).message}`);
     }
   }
 

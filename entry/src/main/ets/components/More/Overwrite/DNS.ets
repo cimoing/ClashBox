@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { ConfigItemData, ListOverwriteDNSData,} from "../../../common/entity/Constants"
 import { hilog } from "@kit.PerformanceAnalysisKit"
 import OverwriteTop from "./OverwriteTopBuilder"
@@ -25,7 +26,7 @@ struct DNS {
 
   aboutToAppear(): void {
     this.overwriteDNSList = ListOverwriteDNSData(this.clashConfig, this.appConfig)
-    console.log("dnsConfig", JSON.stringify(this.clashConfig))
+    Logger.debug('DNSOverwrite', '保存 DNS 覆写配置')
   }
 
   build() {

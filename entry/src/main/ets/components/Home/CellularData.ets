@@ -149,8 +149,6 @@ struct CellularDataStat {
     cancel: this.existApp,
     autoCancel: true,
     onWillDismiss: (dismissDialogAction: DismissDialogAction) => {
-      console.info("reason=" + JSON.stringify(dismissDialogAction.reason))
-      console.log("dialog onWillDismiss")
       if (dismissDialogAction.reason == DismissReason.PRESS_BACK) {
         dismissDialogAction.dismiss()
             this.isEnableIndexForegroundBlur=false
@@ -169,30 +167,24 @@ struct CellularDataStat {
 
   aboutToAppear(): void {
     this.uiConfig.dataTotalLast = this.uiConfig.dataTotal
-    console.info('dataTotal',this.totalData,this.uiConfig.dataTotalLast,this.uiConfig.dataTotal)
   }
   // 在自定义组件即将析构销毁时将弹窗置空
   aboutToDisappear() {
     this.dialogController = null // 将dialogController置空
     this.uiConfig.dataTotalLast = this.uiConfig.dataTotal
-    console.info('dataTotal', this.totalData, this.uiConfig.dataTotalLast, this.uiConfig.dataTotal)
   }
 
   onCancel() {
-    console.info('Callback when the first button is clicked')
   }
 
   onAccept() {
-    console.info('Callback when the second button is clicked')
   }
 
   existApp() {
-    console.info('Click the callback in the blank area')
   }
 
 
   dataTotalChange() {
-    console.info('dataTotal', this.totalData, this.uiConfig.dataTotalLast, this.uiConfig.dataTotal)
     if (this.appFlowingState.totalTraffic.downRaw >= 0) {
       this.totalData = this.appFlowingState.totalTraffic.upRaw + this.appFlowingState.totalTraffic.downRaw
     }

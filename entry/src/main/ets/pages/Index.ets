@@ -379,7 +379,7 @@ struct Index {
         hilog.error(0xFF00, "WelcomeTestTag", `Update 历史应用版本更新为：${this.uiConfig.oldVersionCode} showUpdateLog: ${this.showUpdateLog}`)
 
         DismissSheetAction.dismiss()
-        hilog.info(0xFF00, "WelcomeTestTag", "欢迎页启用状态： %{private}s", this.isShowWelcome)
+        hilog.info(0xFF00, "WelcomeTestTag", "欢迎页启用状态： %{public}s", this.isShowWelcome)
       }),
       onWillAppear: () => {
         // 启用背景模糊
@@ -1044,7 +1044,7 @@ struct Index {
             `clash_next${LogData ? '_' + LogData.logTime + '_' + Date.now() : ''}.txt`).path
           await this.saveLog(path, LogData)
         }).catch((e: Error) => {
-          hilog.debug(0xFF00, 'ExportLog', 'err： ', e)
+          hilog.debug(0xFF00, 'ExportLog', '导出日志异常： %{public}s', (e as Error)?.message ?? String(e))
         })
       } catch (e) {
         hilog.info(0xFF00, "ExportLog", "err %{public}s", e)
@@ -1229,7 +1229,7 @@ struct Index {
           )
           console.log(`AccessControl Index #updateData 迁移完成`)
         } catch (e) {
-          console.error(`AccessControl Index #updateData 迁移失败: ${JSON.stringify(e)}`)
+          console.error(`AccessControl Index #updateData 迁移失败: ${String((e as Error)?.message || String(e))}`)
         }
       } else {
         console.log(`AccessControl Index #updateData 无旧数据，跳过迁移`)

@@ -46,7 +46,7 @@ export struct CommonPage {
         })
       }
     } catch (e) {
-      console.error(`CommonPage createPorts failed: ${JSON.stringify(e)}`)
+      console.error(`CommonPage createPorts failed: ${String((e as Error)?.message || String(e))}`)
     }
   }
 
@@ -55,7 +55,7 @@ export struct CommonPage {
     try {
       this.currentPorts[0]?.postMessageEvent(`${this.uiConfig.userLanguage === 'default' ? this.uiConfig.systemLanguage : this.uiConfig.userLanguage}`);
     } catch (e) {
-      console.error(`CommonPage setLanguage failed: ${JSON.stringify(e)}`)
+      console.error(`CommonPage setLanguage failed: ${String((e as Error)?.message || String(e))}`)
     }
   }
 
@@ -82,7 +82,7 @@ export struct CommonPage {
         this.isWebAtEnd = true
       }
     } catch (e) {
-      console.error(`CommonPage getWebScrollEnd failed: ${JSON.stringify(e)}`)
+      console.error(`CommonPage getWebScrollEnd failed: ${String((e as Error)?.message || String(e))}`)
     }
   }
 

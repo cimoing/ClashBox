@@ -10,7 +10,7 @@ export function Xb_ChangeThemeColor(customThemeName: CustomThemeName) {
   try {
     ThemeControl.setDefaultTheme(CUSTOM_THEME_MAP.get(customThemeName))
   } catch (error) {
-    console.error(`Xb_ChangeThemeColor failed: ${JSON.stringify(error)}`)
+    console.error(`Xb_ChangeThemeColor failed: ${String((error as Error)?.message || String(error))}`)
   }
 }
 

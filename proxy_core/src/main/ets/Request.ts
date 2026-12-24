@@ -1,3 +1,4 @@
+import { Logger } from './utils/Logger'
 import { rcp } from "@kit.RemoteCommunicationKit";
 import { JSON } from "@kit.ArkTS";
 import { http } from "@kit.NetworkKit";
@@ -129,24 +130,24 @@ import { IpQualityInfo } from "./models/Common";
 /*export async function CallIpResolver(ip: string | undefined, resolver: IpResolver | string): Promise<string | null>{
   let httpRequest = http.createHttp()
   const url = typeof resolver == "string" ? resolver as string : resolver.url
-  console.log(`IPtest #CallIpResolver 即将请求的原始链接: ${url}`)
+  Logger.debug('Request', `IPtest #CallIpResolver 请求源 urlHost 已省略`)
   let json = null
   try {
-    console.log(`IPtest #CallIpResolver 即将请求的ip: ${ip}, 链接: ${url + (ip != undefined ? ip : '')}`)
+    Logger.debug('Request', `IPtest #CallIpResolver 带指定 IP 查询`)
     const resp = await httpRequest.request(url + (ip ?? ''), {connectTimeout: 5000, readTimeout: 2000})
     if(resp.responseCode !== 200)
       return null;
     if (typeof resolver == "string" ){
-      console.debug("CallIpResolver result ", url, resp)
+      Logger.debug('Request', 'CallIpResolver 响应完成')
       return resp.result.toString()
     }
     json = resp.result
-    console.debug("CallIpResolver result ", url, json)
+    Logger.debug('Request', 'CallIpResolver 响应解析完成')
     let result = resolver.resolve(JSON.parse(json), json.toString())
     httpRequest.destroy()
     return result;
   } catch (e) {
-    console.error("CallIpResolver error: ", url, e.message, JSON.stringify(e))
+    Logger.warn('Request', `CallIpResolver 请求失败: ${e.message}`)
     httpRequest.destroy()
     return null
   } finally {
@@ -156,7 +157,7 @@ import { IpQualityInfo } from "./models/Common";
 /*export async function queryIpInfo(ip: string){
   for (let resolver of IpCountryList) {
     const result = await CallIpResolver(ip, resolver)
-    console.log(`IPtest #queryIpInfo result: ${result}`)
+    Logger.debug('Request', `IPtest #queryIpInfo 查询完成`)
     if (!result)
       continue
     return result
@@ -165,9 +166,9 @@ import { IpQualityInfo } from "./models/Common";
 }*/
 /*export async function checkIp() {
   for (let source of ipInfoSources) {
-    console.log(`IPtest #checkIp source: ${JSON.stringify(source)}`)
+    Logger.debug('Request', `IPtest #checkIp 开始来源检测`)
     const result = await CallIpResolver(undefined, source)
-    console.log(`IPtest #checkIp result: ${result}`)
+    Logger.debug('Request', `IPtest #checkIp 检测完成`)
     if (!result || result == "")
       continue
     return result
@@ -210,7 +211,7 @@ function fromIpOnlyJson(json: Record<string, any>): IpInfo | null {
       return { ip, country: '' };
     }
   } catch (e) {
-    console.warn('fromIpOnlyJson error:', e);
+    Logger.warn('Request', 'fromIpOnlyJson error:', e);
   }
   return null;
 }
@@ -233,7 +234,7 @@ function fromIpDataJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIpWhoIsJson error:', e);
+    Logger.warn('Request', 'fromIpWhoIsJson error:', e);
   }
   return null;
 }
@@ -246,7 +247,7 @@ function fromIpInfoIoJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIpInfoIoJson error:', e);
+    Logger.warn('Request', 'fromIpInfoIoJson error:', e);
   }
   return null;
 }
@@ -259,7 +260,7 @@ function fromIpApiCoJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIpApiCoJson error:', e);
+    Logger.warn('Request', 'fromIpApiCoJson error:', e);
   }
   return null;
 }
@@ -272,7 +273,7 @@ function fromIpSbJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIpSbJson error:', e);
+    Logger.warn('Request', 'fromIpSbJson error:', e);
   }
   return null;
 }
@@ -285,7 +286,7 @@ function fromIpWhoIsJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIpWhoIsJson error:', e);
+    Logger.warn('Request', 'fromIpWhoIsJson error:', e);
   }
   return null;
 }
@@ -298,7 +299,7 @@ function fromMyIpJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromMyIpJson error:', e);
+    Logger.warn('Request', 'fromMyIpJson error:', e);
   }
   return null;
 }
@@ -311,7 +312,7 @@ function fromIpAPIJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIpAPIJson error:', e);
+    Logger.warn('Request', 'fromIpAPIJson error:', e);
   }
   return null;
 }
@@ -324,7 +325,7 @@ function fromIdentMeJson(json: Record<string, any>): IpInfo | null {
       return { ip, country };
     }
   } catch (e) {
-    console.warn('fromIdentMeJson error:', e);
+    Logger.warn('Request', 'fromIdentMeJson error:', e);
   }
   return null;
 }
@@ -338,31 +339,31 @@ function fromIdentMeJson(json: Record<string, any>): IpInfo | null {
 async function requestIpInfo(url: string, parser: IpInfoParser): Promise<IpInfo | null> {
   const httpRequest = http.createHttp();
   try {
-    console.log(`IPtest #requestIpInfo 请求 URL: ${url}`);
+    Logger.debug('Request', `IPtest #requestIpInfo 发起请求`);
     const resp = await httpRequest.request(url, {
       connectTimeout: 5000,
       readTimeout: 3000
     });
 
     if (resp.responseCode !== 200) {
-      console.warn(`IPtest #requestIpInfo 请求失败，状态码: ${resp.responseCode}`);
+      Logger.warn('Request', `IPtest #requestIpInfo 请求失败，状态码: ${resp.responseCode}`);
       return null;
     }
 
     const jsonStr = resp.result.toString();
     const json = JSON.parse(jsonStr) as Record<string, any>;
-    console.log(`IPtest #requestIpInfo 响应数据: ${jsonStr}`);
+    Logger.debug('Request', `IPtest #requestIpInfo 响应长度=${jsonStr.length}`);
 
     const result = parser(json);
     if (result) {
-      console.log(`IPtest #requestIpInfo 解析成功: IP=${result.ip}, Country=${result.country}`);
+      Logger.debug('Request', `IPtest #requestIpInfo 解析成功 Country=${result.country}`);
     } else {
-      console.warn(`IPtest #requestIpInfo 解析失败，JSON 格式不匹配`);
+      Logger.warn('Request', `IPtest #requestIpInfo 解析失败，JSON 格式不匹配`);
     }
 
     return result;
   } catch (e) {
-    console.error(`IPtest #requestIpInfo 请求异常: ${url}`, e.message);
+    Logger.error('Request', `IPtest #requestIpInfo 请求异常: ${url}`, e.message);
     return null;
   } finally {
     httpRequest.destroy();
@@ -410,7 +411,7 @@ export async function queryCurrentIpInfo(enableIpv6: boolean = true): Promise<Ip
     }
     return result;
   }
-  console.warn('IPtest #queryCurrentIpInfo 所有来源请求失败');
+  Logger.warn('Request', 'IPtest #queryCurrentIpInfo 所有来源请求失败');
   return null;
 }
 
@@ -420,7 +421,7 @@ async function queryIpv6Info(): Promise<IpInfo | null> {
   for (const [url, parser] of entries) {
     const info = await requestIpInfoFast(url, parser, 1500);
     if (info && info.ip) {
-      console.log(`IPtest #queryIpv6Info 获取到 IPv6: ${info.ip}`);
+      Logger.debug('Request', `IPtest #queryIpv6Info 已获取 IPv6`);
       return info;
     }
   }
@@ -585,7 +586,7 @@ export async function queryIpQuality(ip?: string, enableIpv6: boolean = true): P
     quality.cidr = (json['cidr'] as string) ?? '';
     return quality;
   } catch (e) {
-    console.error('IPtest #queryIpQuality 查询失败:', (e as Error).message);
+    Logger.error('Request', 'IPtest #queryIpQuality 查询失败:', (e as Error).message);
     return null;
   } finally {
     httpRequest.destroy();

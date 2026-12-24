@@ -1,3 +1,4 @@
+import { Logger } from '../utils/Logger'
 import { socket, vpnExtension } from "@kit.NetworkKit";
 import { common } from "@kit.AbilityKit";
 
@@ -60,7 +61,7 @@ export abstract class CommonVpnService{
     try {
       await client.send({data: message + "EOF", encoding:"utf-8", })
     } catch (e) {
-      console.error("ClashVPN", `sendClient failed: ${String(e)}`)
+      Logger.error('ClashVPN', `sendClient failed: ${String(e)}`)
       throw e as Error
     }
   }
@@ -73,14 +74,14 @@ export abstract class CommonVpnService{
     try {
       this.vpnConnection = vpnExtension.createVpnConnection(this.context as common.VpnExtensionContext);
       tunFd = await this.vpnConnection.create(config)
-      console.info("ClashVPN", `获取tunFd: ${tunFd}`)
+      Logger.info('ClashVPN', `获取tunFd: ${tunFd}`)
       return tunFd;
     } catch (error) {
-      console.error("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
+      Logger.error('ClashVPN', `Clash启动失败 ${error.message} => ${error.stack}`)
       try {
         this.vpnConnection?.destroy()
       } catch (e) {
-        console.warn("ClashVPN", `destroy VpnConnection failed: ${String(e)}`)
+        Logger.warn('ClashVPN', `destroy VpnConnection failed: ${String(e)}`)
       }
       this.vpnConnection = undefined
       return -1
@@ -93,7 +94,7 @@ export abstract class CommonVpnService{
     try {
       await this.vpnConnection.protect(fd)
     } catch (e) {
-      console.error("ClashVPN", `protect fd=${fd} failed: ${String(e)}`)
+      Logger.error('ClashVPN', `protect fd=${fd} failed: ${String(e)}`)
       throw e as Error
     }
   }
@@ -103,7 +104,7 @@ export abstract class CommonVpnService{
       try {
         this.vpnConnection.destroy()
       } catch (e) {
-        console.warn("ClashVPN", `stopVpn destroy failed: ${String(e)}`)
+        Logger.warn('ClashVPN', `stopVpn destroy failed: ${String(e)}`)
       }
       this.vpnConnection = undefined
     }

@@ -1,3 +1,4 @@
+import { Logger } from './utils/Logger'
 import fs from '@ohos.file.fs';
 import { getHome, getProfileDir, getProfilePath, getProfilesPath } from './appPath';
 import { Context } from '@kit.AbilityKit';
@@ -144,7 +145,7 @@ export class Profile {
     try {
       await fs.unlink(profilePath)
     } catch (e) {
-      console.warn(`[Profile] 删除配置文件失败 path=${profilePath} err=${(e as Error).message}`)
+      Logger.warn('Profile', `[Profile] 删除配置文件失败 path=${profilePath} err=${(e as Error).message}`)
     }
     // 尝试删除“当前配置的专属目录”（如果存在且为空）
     // getProfilesPath 返回的是 profiles/；子目录按 id 命名
@@ -165,10 +166,10 @@ export class Profile {
   }
 
   private async updateOnce(socketProxy: SocketProxyService, customRules: string[] = [], deleteRules: string[] = []): Promise<boolean> {
-    console.debug(`[Profile] UpdateConfig this.url: ${this.url}`);
+    Logger.debug('Profile', `[Profile] UpdateConfig 开始准备订阅下载`);
     const tempDir = await profileTempDir(this.context)
     const tempYamlPath = `${tempDir}/temp-${this.id}.yaml`;
-    console.info(`[ClashLoad] UpdateConfig 开始 id=${this.id} name=${this.name} urlLen=${this.url.length} temp=${tempYamlPath}`)
+    Logger.info('Profile', `[ClashLoad] UpdateConfig 开始 id=${this.id} name=${this.name} urlLen=${this.url.length} temp=${tempYamlPath}`)
     const requestUa = this.globalUa ?? "clash-verge/v2.5.1";
 
     const maxRetries = 2;
@@ -177,12 +178,12 @@ export class Profile {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         // 订阅始终由应用通过系统 HTTP 下载；内核只负责校验已下载的配置。
-        console.info(`[ClashLoad] UpdateConfig 第${attempt}次应用 HTTP 下载开始 ua=${requestUa}`)
+        Logger.info('Profile', `[ClashLoad] UpdateConfig 第${attempt}次应用 HTTP 下载开始 ua=${requestUa}`)
         const result = await this.downloadConfig(this.url, requestUa, tempYamlPath)
         if (!result) {
           throw new Error("应用下载返回空结果")
         }
-        console.info(`[ClashLoad] UpdateConfig 应用 HTTP 下载完成 length=${result.length}`)
+        Logger.info('Profile', `[ClashLoad] UpdateConfig 应用 HTTP 下载完成 length=${result.length}`)
         let disposition :string | undefined;
         let userinfo: string | undefined;
         try {
@@ -190,7 +191,7 @@ export class Profile {
           disposition = configInfo['content-disposition'];
           userinfo = configInfo['subscription-userinfo'];
         } catch (e) {
-          console.error(`[ClashLoad] UpdateConfig 下载结果不是 JSON length=${result ? result.length : 0} preview=${(result ?? "").substring(0, 160)} parseErr=${String(e)}`)
+          Logger.warn('Profile', `[ClashLoad] UpdateConfig 下载结果不是 JSON length=${result ? result.length : 0} parseErr=${(e as Error)?.message ?? String(e)}`)
           throw Error(result)
         }
         const parsedName = getFileNameFromDisposition(disposition);
@@ -204,39 +205,39 @@ export class Profile {
         if (userinfo) {
           this.subscriptionInfo = SubscriptionInfo.formHString(userinfo);
         }
-        console.debug(`[Profile] UpdateConfig this.name: ${this.name} userinfo: ${userinfo}`);
+        Logger.debug('Profile', `[Profile] UpdateConfig this.name: ${this.name} userinfo: ${userinfo}`);
 
         let configContent = await fs.readText(tempYamlPath)
-        console.info(`[ClashLoad] UpdateConfig 临时文件 length=${configContent ? configContent.length : 0} path=${tempYamlPath}`)
+        Logger.info('Profile', `[ClashLoad] UpdateConfig 临时文件 length=${configContent ? configContent.length : 0} path=${tempYamlPath}`)
         if (configContent) {
           const trimmedStr = configContent.trim();
-          console.debug(`[Profile] UpdateConfig this.name: ${this.name} contentLen: ${trimmedStr.length}`);
+          Logger.debug('Profile', `[Profile] UpdateConfig this.name: ${this.name} contentLen: ${trimmedStr.length}`);
           if ( trimmedStr.startsWith('<!DOCTYPE') || trimmedStr.startsWith('<!doctype') || trimmedStr.startsWith('<html') || trimmedStr.startsWith('<HTML') || trimmedStr.includes('<title>Just a moment...</title>') || trimmedStr.includes('location.replace(location.href') || trimmedStr.includes('location.href') && trimmedStr.includes('replace') ) {
             throw new Error("返回内容是 HTML/Cloudflare 拦截页，不是 Clash 订阅配置");
           }
 
           if (trimmedStr.length < 200) {
-            console.error(`[Profile] UpdateConfig 内容过短: ${trimmedStr}`);
+            Logger.warn('Profile', `[Profile] UpdateConfig 返回内容过短: ${trimmedStr.length} 字节`);
             throw new Error(`订阅返回内容过短（${trimmedStr.length}字节），疑似错误响应:${trimmedStr.substring(0, 100)}`);
           }
 
           const convertedYaml = YamlUtils.convertUniversalToClashYaml(configContent);
         // 打印转换结果，确认是否走进了转换逻辑
         if (convertedYaml) {
-          console.info(`[Profile] UpdateConfig Base64/Universal 转换成功，已生成 Clash YAML`);
+          Logger.info('Profile', `[Profile] UpdateConfig Base64/Universal 转换成功，已生成 Clash YAML`);
         } else {
-          console.info(`[Profile] UpdateConfig Base64/Universal 转换返回 null，将使用原始内容`);
+          Logger.info('Profile', `[Profile] UpdateConfig Base64/Universal 转换返回 null，将使用原始内容`);
         }
 
           let finalStr = convertedYaml ? convertedYaml : configContent;
 
-          console.info(`[ClashLoad] UpdateConfig 开始校验并保存 name=${this.name} bytes=${finalStr.length}`)
+          Logger.info('Profile', `[ClashLoad] UpdateConfig 开始校验并保存 name=${this.name} bytes=${finalStr.length}`)
           await this.save(finalStr, async (config)=> {
             const message = await socketProxy.vailConfig(config)
-            console.info(`[ClashLoad] UpdateConfig 内核校验返回 length=${message ? message.length : 0} message=${message}`)
+            Logger.info('Profile', `[ClashLoad] UpdateConfig 内核校验完成 length=${message ? message.length : 0}`)
             return message
           }, customRules, deleteRules);
-          console.info(`[ClashLoad] UpdateConfig 保存成功 name=${this.name}`)
+          Logger.info('Profile', `[ClashLoad] UpdateConfig 保存成功 name=${this.name}`)
         // 清理备份配置
           this.cleanScriptBackup()
 
@@ -249,7 +250,7 @@ export class Profile {
         lastError = error instanceof Error ? error : new Error(String(error));
         const errName = error instanceof Error ? error.name : "unknown"
         const errMessage = error instanceof Error ? error.message : String(error)
-        console.error(`[ClashLoad] UpdateConfig 第${attempt}次失败 name=${errName} message=${errMessage.length === 0 ? "<empty>" : errMessage} text=${String(error)}`)
+        Logger.error('Profile', `[ClashLoad] UpdateConfig 第${attempt}次失败 name=${errName} message=${errMessage.length === 0 ? "<empty>" : errMessage} text=${String(error)}`)
 
         try {
           if (await pathExists(tempYamlPath)) {
@@ -258,14 +259,14 @@ export class Profile {
         } catch (_) {}
 
         if (attempt < maxRetries) {
-          console.warn(`[Profile] UpdateConfig 第${attempt}次下载失败: ${lastError.message}，${1000}ms后重试...`);
+          Logger.warn('Profile', `[Profile] UpdateConfig 第${attempt}次下载失败: ${lastError.message}，${1000}ms后重试...`);
           await new Promise<void>(resolve => setTimeout(resolve, 1000));
         }
       }
     }
 
     if (lastError) {
-      console.error(`[ClashLoad] UpdateConfig 最终失败 message=${lastError.message.length === 0 ? "<empty>" : lastError.message}`)
+      Logger.error('Profile', `[ClashLoad] UpdateConfig 最终失败 message=${lastError.message.length === 0 ? "<empty>" : lastError.message}`)
       throw lastError;
     }
     throw new Error("下载配置失败");
@@ -295,7 +296,7 @@ export class Profile {
       }
       caFile = target
     } catch (e) {
-      console.warn(`[Profile] 准备 CA 证书失败: ${(e as Error).message}`)
+      Logger.warn('Profile', `[Profile] 准备 CA 证书失败: ${(e as Error).message}`)
     }
     try {
       const options: http.HttpRequestOptions = {
@@ -348,7 +349,7 @@ export class Profile {
       if (userinfo) configInfo['subscription-userinfo'] = userinfo
       return JSON.stringify(configInfo)
     } catch (e) {
-      console.error(`[Profile] 下载订阅失败 url=${url} err=${(e as Error).message}`)
+      Logger.error('Profile', `[Profile] 下载订阅失败 url=${url} err=${(e as Error).message}`)
       throw e as Error
     } finally {
       httpRequest.destroy()
@@ -409,11 +410,11 @@ export class Profile {
       try {
         finalStr = await taskpool.execute(injectTask) as string;
       } catch (e) {
-        console.error(`[Profile] save: DNS 注入任务失败 err=${(e as Error).message}`)
+        Logger.error('Profile', `[Profile] save: DNS 注入任务失败 err=${(e as Error).message}`)
         throw e as Error
       }
     } else {
-      console.warn(`[Profile] save: 内容不像 YAML，跳过 DNS 注入，直接交给内核校验`);
+      Logger.warn('Profile', `[Profile] save: 内容不像 YAML，跳过 DNS 注入，直接交给内核校验`);
       finalStr = rawStr;
     }
 
@@ -424,7 +425,7 @@ export class Profile {
     await writeBytesToFile(tempPath, bytes);
 
     // 内核校验
-    console.debug(`[Profile][VailTrace] before vailConfig t=${Date.now()} path=${tempPath}`);
+    Logger.debug('Profile', `[Profile][VailTrace] before vailConfig t=${Date.now()} path=${tempPath}`);
     let message = ""
     try {
       message = await vailConfig(tempPath);
@@ -432,7 +433,7 @@ export class Profile {
       // 校验抛异常时也要清理临时文件，避免长期运行残留
       try { await fs.unlink(tempPath); } catch (_) {}
     }
-    console.debug(`[Profile][VailTrace] after vailConfig t=${Date.now()} message=${message}`);
+    Logger.debug('Profile', `[Profile][VailTrace] after vailConfig t=${Date.now()} message=${message}`);
     if (message != "") {
       throw new Error(message);
     }
@@ -508,7 +509,7 @@ export class Profile {
       const content = decoder.decodeToString(new Uint8Array(buf));
       return YamlUtils.extractMatchTarget(content);
     } catch (e) {
-      console.error('Profile.getMatchTarget 读取 MATCH 目标失败', e);
+      Logger.error('Profile', 'Profile.getMatchTarget 读取 MATCH 目标失败', e);
       return 'DIRECT';
     }
   }
@@ -567,14 +568,14 @@ export class Profile {
           const regex = new RegExp(escapeRegExp(prefix) + ',(?!MATCH\\b)');
           if (!regex.test(normalizedRaw)) {
             needsRepair = true;
-            console.info(`ProfileRepair: 配置 [${this.name}] 缺失规则前缀${prefix} (MATCH)`);
+            Logger.info('Profile', `ProfileRepair: 配置 [${this.name}] 缺失规则前缀${prefix} (MATCH)`);
             break;
           }
         } else {
           // ★ 去除全部空白后比较: 内容一致(前后/逗号后空格均可)视为同一条规则, 避免重复注入/误判
           if (!normalizedRaw.includes(normalizeRule(rule))) {
             needsRepair = true;
-            console.info(`ProfileRepair: 配置 [${this.name}] 缺失规则${rule}`);
+            Logger.info('Profile', `ProfileRepair: 配置 [${this.name}] 缺失规则${rule}`);
             break;
           }
         }
@@ -589,14 +590,14 @@ export class Profile {
             const regex = new RegExp(escapeRegExp(prefix) + ',');
             if (regex.test(normalizedRaw)) {
               needsRepair = true;
-              console.info(`ProfileRepair: 配置 [${this.name}] 包含需删除的残留规则前缀${prefix} (MATCH)`);
+              Logger.info('Profile', `ProfileRepair: 配置 [${this.name}] 包含需删除的残留规则前缀${prefix} (MATCH)`);
               break;
             }
           } else {
             // ★ 去除全部空白后比较: 内容一致(前后/逗号后空格均可)视为同一条规则, 避免误删
             if (normalizedRaw.includes(normalizeRule(rule))) {
               needsRepair = true;
-              console.info(`ProfileRepair: 配置 [${this.name}] 包含需删除的残留规则${rule}`);
+              Logger.info('Profile', `ProfileRepair: 配置 [${this.name}] 包含需删除的残留规则${rule}`);
               break;
             }
           }
@@ -604,7 +605,7 @@ export class Profile {
       }
 
       if (needsRepair) {
-        console.info(`ProfileRepair: 开始修复配置 [${this.name}]`);
+        Logger.info('Profile', `ProfileRepair: 开始修复配置 [${this.name}]`);
         const injectTask = new taskpool.Task(injectDnsInBackground, rawStr, rulesJsonStr, deleteRulesJsonStr, this.name || '', this.fixTlsFingerprint, this.yamlOverride);
         const repairedStr = await taskpool.execute(injectTask) as string;
 
@@ -619,7 +620,7 @@ export class Profile {
       }
       return false;
     } catch (e) {
-      console.error(`ProfileRepair: 修复配置 [${this.name}] 失败`, e);
+      Logger.error('Profile', `ProfileRepair: 修复配置 [${this.name}] 失败`, e);
       return false;
     }
   }
@@ -657,10 +658,10 @@ export class Profile {
       const destFile = await fs.open(filePath, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       await fs.write(destFile.fd, bytes.buffer);
       await fs.close(destFile.fd);
-      console.info(`ProfileRepair: 强制重写规则完成 [${this.name}] 规则数: ${customRules.length}`);
+      Logger.info('Profile', `ProfileRepair: 强制重写规则完成 [${this.name}] 规则数: ${customRules.length}`);
       return true;
     } catch (e) {
-      console.error(`ProfileRepair: 强制重写规则失败 [${this.name}]`, e);
+      Logger.error('Profile', `ProfileRepair: 强制重写规则失败 [${this.name}]`, e);
       return false;
     }
   }
@@ -695,10 +696,10 @@ export class Profile {
       const bytes = utf8e.encodeInto(injectedStr);
       await fs.write(destFile.fd, bytes.buffer);
       await fs.close(destFile.fd);
-      console.info(`Profile [${this.name}] proxy-providers 已注入 lazy: true`);
+      Logger.info('Profile', `Profile [${this.name}] proxy-providers 已注入 lazy: true`);
       return true;
     } catch (e) {
-      console.warn(`Profile [${this.name}] ensureProvidersLazy 失败`, e);
+      Logger.warn('Profile', `Profile [${this.name}] ensureProvidersLazy 失败`, e);
       return false;
     }
   }
@@ -715,7 +716,7 @@ export class Profile {
       const backupPath = await this.getScriptBackupPath();
       if (await pathExists(backupPath)) {
         await fs.unlink(backupPath);
-        console.debug(`[ScriptBackup] 正常更新时清理了旧的脚本备份`);
+        Logger.debug('Profile', `[ScriptBackup] 正常更新时清理了旧的脚本备份`);
       }
     } catch (_) {}
   }
@@ -727,7 +728,7 @@ export class Profile {
     try {
       const baseDir = await getProfilesPath(this.context);
       const profileDir = `${baseDir}/${this.id}`;
-      console.debug(`Profile.cleanEmptyDir profileDir: ${profileDir}`);
+      Logger.debug('Profile', `Profile.cleanEmptyDir profileDir: ${profileDir}`);
 
       // 目录本身不存在就不处理
       if (!(await pathExists(profileDir))) {
@@ -737,13 +738,13 @@ export class Profile {
       const files = await fs.listFile(profileDir); // 不带 options 即非递归
       if (files.length === 0) {
         await fs.rmdir(profileDir);
-        console.debug(`Profile.cleanEmptyDir 已清理空文件夹: ${profileDir}`);
+        Logger.debug('Profile', `Profile.cleanEmptyDir 已清理空文件夹: ${profileDir}`);
       } else {
-        console.debug(`Profile.cleanEmptyDir 目录非空，跳过清理: ${profileDir}`);
+        Logger.debug('Profile', `Profile.cleanEmptyDir 目录非空，跳过清理: ${profileDir}`);
       }
     } catch (e) {
       // 发生任何异常都不影响主流程
-      console.warn(`Profile.cleanEmptyDir 异常，放弃清理: ${JSON.stringify(e)}`);
+      Logger.warn('Profile', `Profile.cleanEmptyDir 异常，放弃清理: ${(e as Error)?.message ?? String(e)}`);
     }
   }
 
@@ -770,12 +771,12 @@ async function isYAML(data: string | ArrayBuffer): Promise<boolean> {
     const task = new taskpool.Task(parseYAMLInBackground, content);
     const parseResult = await taskpool.execute(task) as boolean;
     if (!parseResult) {
-      console.error("YAML 解析失败: TaskPool 解析返回 false");
+      Logger.error('Profile', "YAML 解析失败: TaskPool 解析返回 false");
       return false;
     }
     return true;
   } catch (e) {
-    console.error("YAML 解析失败:", e);
+    Logger.error('Profile', "YAML 解析失败:", e);
     return false;
   }
 }
@@ -791,7 +792,7 @@ function parseYAMLInBackground(content: string): boolean {
     parse(content);
     return true;
   } catch (e) {
-    console.error("TaskPool YAML parse error:", e);
+    Logger.error('Profile', "TaskPool YAML parse error:", e);
     return false;
   }
 }
@@ -805,16 +806,16 @@ function injectDnsInBackground(
   fixTlsFingerprint: boolean = true,
   yamlOverride: string = ""
 ): string {
-  console.debug(`[Profile][InjectTrace] ENTER len=${yamlContent.length} t=${Date.now()}`);
-  console.debug(`[Profile][ScriptTest] -> 后台任务开始执行 [${profileName}]`);
-  console.debug(`[Profile][ScriptTest] -> 接收到的 YAML 长度: ${yamlContent.length}`);
+  Logger.debug('Profile', `[Profile][InjectTrace] ENTER len=${yamlContent.length} t=${Date.now()}`);
+  Logger.debug('Profile', `[Profile][ScriptTest] -> 后台任务开始执行 [${profileName}]`);
+  Logger.debug('Profile', `[Profile][ScriptTest] -> 接收到的 YAML 长度: ${yamlContent.length}`);
   try {
     // ★ YAML 覆写: 后台任务开头先深度合并用户覆写片段, 再进行规则注入
     if (yamlOverride && yamlOverride.trim() !== '') {
       yamlContent = YamlUtils.applyYamlOverride(yamlContent, yamlOverride)
     }
   } catch (e) {
-    console.warn(`[Profile] YAML 覆写合并失败: ${(e as Error)?.message ?? e}`)
+    Logger.warn('Profile', `[Profile] YAML 覆写合并失败: ${(e as Error)?.message ?? e}`)
   }
 
   let customRules: string[] = [];
@@ -827,7 +828,7 @@ function injectDnsInBackground(
       deleteRules = JSON.parse(deleteRulesJsonStr) as string[];
     }
   } catch (e) {
-    console.warn("[Profile][ScriptTest] -> 解析 JSON 规则失败", e);
+    Logger.warn('Profile', "[Profile][ScriptTest] -> 解析 JSON 规则失败", e);
   }
 
   try {
@@ -838,11 +839,11 @@ function injectDnsInBackground(
       deleteRules,
       fixTlsFingerprint
     );
-    console.debug(`[Profile][InjectTrace] processYaml done cost=${Date.now()-t0}ms outlen=${result.length}`);
-    console.debug(`[Profile][ScriptTest] -> YamlUtils 处理完成，返回 YAML 长度: ${result.length}`);
+    Logger.debug('Profile', `[Profile][InjectTrace] processYaml done cost=${Date.now()-t0}ms outlen=${result.length}`);
+    Logger.debug('Profile', `[Profile][ScriptTest] -> YamlUtils 处理完成，返回 YAML 长度: ${result.length}`);
     return result;
   } catch (e) {
-    console.error(`[Profile][ScriptTest] -> YamlUtils 抛出异常: ${e}`);
+    Logger.error('Profile', `[Profile][ScriptTest] -> YamlUtils 抛出异常: ${e}`);
     throw new Error(e);
   }
 }

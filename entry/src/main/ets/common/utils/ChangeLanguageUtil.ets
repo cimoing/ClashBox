@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { i18n } from "@kit.LocalizationKit";
 /**
  * 修改语言工具
@@ -7,6 +8,6 @@ export function ChangeLanguage(areaID: string) {
   try {
     i18n.System.setAppPreferredLanguage(areaID)
   } catch (error) {
-    console.error(`#ChangeLanguage 语言切换错误 code：${error.code} message: ${error.message}`)
+    Logger.error('ChangeLanguageUtil', `#ChangeLanguage 语言切换错误 code：${error.code} message: ${error.message}`)
   }
 }

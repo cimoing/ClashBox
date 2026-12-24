@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want, Configuration, common } from '@kit.AbilityKit';
 import { hiAppEvent, hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
@@ -44,7 +45,7 @@ export default class EntryAbility extends UIAbility {
     let widthBp: WidthBreakpoint = this.uiContext!.getWindowWidthBreakpoint();
     AppStorage.setOrCreate('currentWidthBreakpoint', widthBp);
     Xb_Global.WidthBp = widthBp
-    console.log(`断点测试 widthBp: ${widthBp}`)
+    Logger.info('EntryAbility', `断点测试 widthBp: ${widthBp}`)
   };
   /** @description ClashCore是否初始化过 */
   private clashCoreInitialized: boolean = false
@@ -132,7 +133,7 @@ export default class EntryAbility extends UIAbility {
         }
       })
     } catch (error) {
-      console.error(`崩溃事件监听注册失败，message：${error.message}`)
+      Logger.error('EntryAbility', `崩溃事件监听注册失败，message：${error.message}`)
     }
     // 当前主题模式
     AppStorage.setOrCreate<ConfigurationConstant.ColorMode>('currentColorMode', this.context.config.colorMode)
@@ -144,22 +145,22 @@ export default class EntryAbility extends UIAbility {
     commonEventManager.createSubscriber(this.subscribeInfo,
       (err: BusinessError, commonEventSubscriber: commonEventManager.CommonEventSubscriber) => {
         if (err) {
-          console.error(`Failed to create subscriber. Code is ${err.code}, message is ${err.message}`);
+          Logger.error('EntryAbility', `Failed to create subscriber. Code is ${err.code}, message is ${err.message}`);
           return
         }
         // Ability 可能在 createSubscriber 异步返回前已销毁，避免订阅后无人退订
         if (this.destroyed) {
           return
         }
-        console.info(`Succeeded in creating subscriber.`);
+        Logger.info('EntryAbility', `Succeeded in creating subscriber.`);
         this.subscriber = commonEventSubscriber;
         try {
           commonEventManager.subscribe(this.subscriber,
             (err: BusinessError, data: commonEventManager.CommonEventData) => {
               if (err) {
-                console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
+                Logger.error('EntryAbility', `Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
               } else {
-                console.info(`Succeeded in subscribing, data is ` + JSON.stringify(data));
+                Logger.info('EntryAbility', `Succeeded in subscribing, data is ` + JSON.stringify(data));
                 if (data.code === 0) {
                   const vpnServiceStartTime = Number(data.data)
                   if (Number.isFinite(vpnServiceStartTime)) {
@@ -172,7 +173,7 @@ export default class EntryAbility extends UIAbility {
           this.commonEventSubscribed = true;
         } catch (error) {
           let err: BusinessError = error as BusinessError;
-          console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
+          Logger.error('EntryAbility', `Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
         }
       });
 
@@ -196,7 +197,7 @@ export default class EntryAbility extends UIAbility {
 
     // 判断API版本是否满足要求
     const APIVersion = deviceInfo.sdkApiVersion
-    console.log(`APIversion 当前系统API版本：${APIVersion}`)
+    Logger.info('EntryAbility', `APIversion 当前系统API版本：${APIVersion}`)
     if (APIVersion >= 20) {
       AppStorage.setOrCreate('EnableAPIVersion', true)
     } else {
@@ -220,13 +221,13 @@ export default class EntryAbility extends UIAbility {
         const mainWindowId = mainWindow.getWindowProperties().id;
         AppStorage.setOrCreate('MainWindowId', mainWindowId) // 主窗口ID
       } catch (error) {
-        console.error(`主窗口ID获取失败, name: ${error.name} message: ${error.message}`)
+        Logger.error('EntryAbility', `主窗口ID获取失败, name: ${error.name} message: ${error.message}`)
       }
     })
 
     windowStage.loadContent('pages/Index', storage, async (err) => {
       if (err.code) {
-        hilog.error(0x0000, 'EntryAbility', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err) ?? '');
+        hilog.error(0x0000, 'EntryAbility', 'Failed to load the content. Cause: %{public}s', String((err as Error)?.message || String(err)));
         return;
       }
       // 初始化应用配置
@@ -246,14 +247,14 @@ export default class EntryAbility extends UIAbility {
         try {
           data.setWindowBackgroundColor('#00000000');
         } catch (exception) {
-          console.error(`WindowBackgroundColor  Failed to set the background color. Cause code: ${exception.code}, message: ${exception.message}`);
+          Logger.error('EntryAbility', `WindowBackgroundColor Failed to set the background color. Cause code: ${exception.code}, message: ${exception.message}`);
         };
         if (APIVersion >= 20) {
           try {
             // @SuppressWarnings syscap
             data.setWindowContainerColor('#00000000', '#FFF1F3F5')
           } catch (exception) {
-            console.error(`WindowBackgroundColor  Failed to set the container color. code: ${exception.code}, message: ${exception.message}`);
+            Logger.error('EntryAbility', `WindowBackgroundColor Failed to set the container color. code: ${exception.code}, message: ${exception.message}`);
           };
         }
         // 初始化通知工具
@@ -281,7 +282,7 @@ export default class EntryAbility extends UIAbility {
         await this.getShareData(this.want!);
 
       } catch (err) {
-        console.error(`Failed to obtain the main window. Cause code: ${err.code}, message: ${err.message}`);
+        Logger.error('EntryAbility', `Failed to obtain the main window. Cause code: ${err.code}, message: ${err.message}`);
       }
 
       // 执行首次窗口检测
@@ -490,7 +491,7 @@ export default class EntryAbility extends UIAbility {
         return new Params()
       })
     } catch (e) {
-      hilog.error(0x0000, 'EntryAbility', 'Failed to register card event. Cause: %{public}s', JSON.stringify(e) ?? '');
+      hilog.error(0x0000, 'EntryAbility', 'Failed to register card event. Cause: %{public}s', String((e as Error)?.message || String(e)));
     }
   }
 
@@ -501,7 +502,7 @@ export default class EntryAbility extends UIAbility {
       this.callee.off('cardChangeProxy')
       this.callee.off('refreshState')
     } catch (e) {
-      hilog.error(0x0000, 'EntryAbility', 'Failed to unregister card event. Cause: %{public}s', JSON.stringify(e) ?? '');
+      hilog.error(0x0000, 'EntryAbility', 'Failed to unregister card event. Cause: %{public}s', String((e as Error)?.message || String(e)));
     }
   }
 
@@ -712,7 +713,7 @@ export default class EntryAbility extends UIAbility {
         }
       }
     } catch (e) {
-      hilog.error(0x0000, 'EntryAbility', '%{public}s', 'getSharedData error: ', JSON.stringify(e));
+      hilog.error(0x0000, 'EntryAbility', 'getSharedData error: %{public}s', String((e as Error)?.message || String(e)));
     }
   }
 
@@ -722,19 +723,19 @@ export default class EntryAbility extends UIAbility {
     try {
       windowClass = windowStage.getMainWindowSync();
     } catch (e) {
-      hilog.error(0x0000, 'EntryAbility', 'getMainWindowSync failed: %{public}s', JSON.stringify(e))
+      hilog.error(0x0000, 'EntryAbility', 'getMainWindowSync failed: %{public}s', String((e as Error)?.message || String(e)))
       return
     }
     // 设置窗口全屏
     windowClass.setWindowLayoutFullScreen(true).then(() => {
-      console.info('Succeeded in setting the window layout to full-screen mode.');
+      Logger.info('EntryAbility', 'Succeeded in setting the window layout to full-screen mode.');
     }).catch((err: BusinessError) => {
-      console.error('Failed to set the window layout to full-screen mode. Cause:' + JSON.stringify(err));
+      Logger.error('EntryAbility', 'Failed to set the window layout to full-screen mode. Cause:' + String((err as Error)?.message || String(err)));
     });
 
     // 缓存window窗口对象
     AppStorage.setOrCreate('WindowClass', windowClass)
-    console.info('Succeeded in 保存窗口对象.');
+    Logger.info('EntryAbility', 'Succeeded in 保存窗口对象.');
 
     // 获取布局避让遮挡的区域
     this.avoidManager = new Xb_AvoidanceManager(windowClass, this.uiContext!);
@@ -757,8 +758,7 @@ export default class EntryAbility extends UIAbility {
         windowClass.on('windowSizeChange', async (data) => {
           // 动态监听设备窗口模式
           this.onWindowModeChange(windowStage, windowClass)
-          console.info('#WindowChange Succeeded in enabling the listener for window size changes. Data: ' +
-          JSON.stringify(data))
+          Logger.info('EntryAbility', '#WindowChange Succeeded in enabling the listener for window size changes. Data: ' + JSON.stringify(data))
           WindowWidth = this.uiContext?.px2vp(data.width)!
           WindowHeight = this.uiContext?.px2vp(data.height)!
           AppStorage.setOrCreate('windowWidth', WindowWidth)
@@ -767,10 +767,10 @@ export default class EntryAbility extends UIAbility {
           this.onHeightBpChange(WindowHeight, WindowWidth)
         })
       } catch (exception) {
-        console.error(`#EntryAbility Failed to enable the listener for window size changes. Cause code: ${exception.code}, message: ${exception.message}`)
+        Logger.error('EntryAbility', `#EntryAbility Failed to enable the listener for window size changes. Cause code: ${exception.code}, message: ${exception.message}`)
       }
     } catch (error) {
-      console.error(`#EntryAbility Failed to getWindowProperties. Cause code: ${error.code}, message: ${error.message}`)
+      Logger.error('EntryAbility', `#EntryAbility Failed to getWindowProperties. Cause code: ${error.code}, message: ${error.message}`)
     }
   }
 
@@ -782,7 +782,7 @@ export default class EntryAbility extends UIAbility {
       windowClass.setWindowTitleButtonVisible(false, false, false)
       // 全屏时鼠标移动至顶部不显示标题栏和dock栏，平板自由多窗则是无法唤起状态栏
       windowClass.setTitleAndDockHoverShown(false, false).catch((err: Error) => {
-        console.error(`EntryAbility setTitleAndDockHoverShown 失败, message: ${err.message}`)
+        Logger.error('EntryAbility', `EntryAbility setTitleAndDockHoverShown 失败, message: ${err.message}`)
       })
       try {
         if (this.isFirstStart) {
@@ -791,15 +791,15 @@ export default class EntryAbility extends UIAbility {
           this.windowLimits.maxHeight = systemLimits.maxHeight
           this.isFirstStart = false
         }
-        console.info(`WindowMode  the window limits. FirstLimits: ${JSON.stringify(this.windowLimits)}`);
+        Logger.info('EntryAbility', `WindowMode the window limits. FirstLimits: ${JSON.stringify(this.windowLimits)}`);
         let promise = windowClass.setWindowLimits(this.windowLimits, true);
         promise.then((data) => {
-          console.info(`WindowMode Succeeded in changing the window limits. limits: ${JSON.stringify(data)}`);
+          Logger.info('EntryAbility', `WindowMode Succeeded in changing the window limits. limits: ${JSON.stringify(data)}`);
         }).catch((err: BusinessError) => {
-          console.error(`WindowMode Failed to change the window limits. Cause code: ${err.code}, message: ${err.message}`);
+          Logger.error('EntryAbility', `WindowMode Failed to change the window limits. Cause code: ${err.code}, message: ${err.message}`);
         });
       } catch (exception) {
-        console.error(`WindowMode Failed to change the window limits. Cause code: ${exception.code}, message: ${exception.message}`);
+        Logger.error('EntryAbility', `WindowMode Failed to change the window limits. Cause code: ${exception.code}, message: ${exception.message}`);
       }
       // 设置标题栏高度
       // windowClass.setWindowDecorHeight(50)
@@ -821,13 +821,13 @@ export default class EntryAbility extends UIAbility {
     const WindowAspectRatio = WindowHeight / WindowWidth // 重写高度断点
     if (WindowAspectRatio < 0.79) {
       heightBp = 0
-      console.log(`断点测试 heightBp: ${heightBp} 高宽比：${WindowAspectRatio}`)
+      Logger.info('EntryAbility', `断点测试 heightBp: ${heightBp} 高宽比：${WindowAspectRatio}`)
     } else if (WindowAspectRatio >= 0.79 && WindowAspectRatio < 1.2) {
       heightBp = 1
-      console.log(`断点测试 heightBp: ${heightBp} 高宽比：${WindowAspectRatio}`)
+      Logger.info('EntryAbility', `断点测试 heightBp: ${heightBp} 高宽比：${WindowAspectRatio}`)
     } else if (WindowAspectRatio >= 1.2) {
       heightBp = 2
-      console.log(`断点测试 heightBp: ${heightBp} 高宽比：${WindowAspectRatio}`)
+      Logger.info('EntryAbility', `断点测试 heightBp: ${heightBp} 高宽比：${WindowAspectRatio}`)
     }
     AppStorage.setOrCreate('currentHeightBreakpoint', heightBp)
     Xb_Global.HeightBp = heightBp

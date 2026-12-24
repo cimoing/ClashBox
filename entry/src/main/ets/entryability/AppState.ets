@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import {
   ClashConfig,
   DEFAULT_MEOW_WORKER_THREADS,
@@ -316,14 +317,14 @@ export class AppState {
     let bundleFlags = bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION | bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_METADATA;
     try {
       bundleManager.getBundleInfoForSelf(bundleFlags).then((data) => {
-        console.info('getBundleInfoForSelf successfully. Data: %{public}s', JSON.stringify(data));
+        Logger.info('AppState', 'getBundleInfoForSelf successfully. Data: %{public}s', JSON.stringify(data));
         AppState.appProvisionType = data.appInfo.appProvisionType
       }).catch((err: BusinessError) => {
-        console.error('getBundleInfoForSelf failed. Cause: %{public}s', err.message);
+        Logger.error('AppState', 'getBundleInfoForSelf failed. Cause: %{public}s', err.message);
       });
     } catch (err) {
       let message = (err as BusinessError).message;
-      console.error('getBundleInfoForSelf failed: %{public}s', message);
+      Logger.error('AppState', 'getBundleInfoForSelf failed: %{public}s', message);
     }
   }
 

@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core';
 import { hilog } from "@kit.PerformanceAnalysisKit";
 
 interface Option {
@@ -78,7 +79,7 @@ export function universalSearch<T>(
       });
     }
   } catch (e) {
-    console.error('搜索失败:', e);
+    Logger.error('SmartSearch', '搜索失败', e);
     return [];
   }
 }

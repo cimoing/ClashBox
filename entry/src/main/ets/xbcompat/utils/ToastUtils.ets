@@ -72,7 +72,7 @@ class ToastUtils {
       try {
         applicationContext.restartApp(want); // 关键重启方法
       } catch (error) {
-        console.error(`[ToastUtils] 重启失败: ${JSON.stringify(error)}`);
+        console.error(`[ToastUtils] 重启失败: ${String((error as Error)?.message || String(error))}`);
       }
     } else {
       console.error('[ToastUtils] restartApp context未初始化')

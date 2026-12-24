@@ -1,3 +1,4 @@
+import { Logger } from '../utils/Logger'
 import { common } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 
@@ -24,7 +25,7 @@ export function getMeowWorkerThreads(context: common.Context): number {
     const appConfig = store.getSync('appConfig', {}) as StoredAppConfig
     return normalizeMeowWorkerThreads(appConfig.meowWorkerThreads)
   } catch (error) {
-    console.warn(`读取 meow worker 设置失败，使用默认值: ${(error as Error).message}`)
+    Logger.warn('MeowRuntime', `读取 meow worker 设置失败，使用默认值: ${(error as Error).message}`)
     return DEFAULT_MEOW_WORKER_THREADS
   }
 }

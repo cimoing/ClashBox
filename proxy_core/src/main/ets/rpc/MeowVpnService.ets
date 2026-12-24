@@ -1,3 +1,4 @@
+import { Logger } from '../utils/Logger'
 import { vpnExtension, socket } from '@kit.NetworkKit';
 import {
   startTun, stopTun, setFdMap, getVpnOptions, startLog, getProxies, getTraffic,
@@ -104,7 +105,7 @@ export class MeowVpnService extends CommonVpnService {
     }
 
     if (session.buffer.length > MAX_RPC_BUFFER_LEN) {
-      console.error(`ClashVPN rpc buffer overflow from client=${client.clientId}, dropping`)
+      Logger.error('ClashVPN', `ClashVPN rpc buffer overflow from client=${client.clientId}, dropping`)
       session.buffer = ''
     } else if (frames.length === 0 && session.buffer.trim() !== '') {
       // 兼容不带 EOF 的旧客户端：整段已是完整 JSON 时立即派发；否则视为半包留给下一 chunk。
@@ -142,11 +143,11 @@ export class MeowVpnService extends CommonVpnService {
     } catch (e) {
       const err = e as Error
       const message = err?.message ?? String(e)
-      console.error(`socket stub ${code} failed: ${message}`)
+      Logger.error('ClashVPN', `socket stub ${code} failed: ${message}`)
       try {
         await this.sendClient(client, JSON.stringify({ error: message }))
       } catch (sendErr) {
-        console.warn(`socket stub reply error failed: ${(sendErr as Error)?.message ?? String(sendErr)}`)
+        Logger.warn('ClashVPN', `socket stub reply error failed: ${(sendErr as Error)?.message ?? String(sendErr)}`)
       }
     }
   }
@@ -179,7 +180,7 @@ export class MeowVpnService extends CommonVpnService {
         this.pendingStop = false
         return await this.enqueueVpnControl(async (): Promise<boolean> => {
           if (this.pendingStop) {
-            console.warn('ClashVPN startClash skipped: superseded by pending stop')
+            Logger.warn('ClashVPN', 'ClashVPN startClash skipped: superseded by pending stop')
             return false
           }
           startListener()
@@ -189,12 +190,12 @@ export class MeowVpnService extends CommonVpnService {
             try {
               stopListener()
             } catch (e) {
-              console.warn(`stopListener after failed start failed: ${(e as Error)?.message ?? String(e)}`)
+              Logger.warn('ClashVPN', `stopListener after failed start failed: ${(e as Error)?.message ?? String(e)}`)
             }
           }
           // 执行 startVpn 期间若收到了新的 stop 请求，立即回滚本次 TUN，保证停止意图最终生效
           if (this.pendingStop) {
-            console.warn('ClashVPN startClash rolled back: stop arrived during start')
+            Logger.warn('ClashVPN', 'ClashVPN startClash rolled back: stop arrived during start')
             this.stopVpn()
             try {
               stopListener()
@@ -233,7 +234,7 @@ export class MeowVpnService extends CommonVpnService {
     }
     if (option.ipv4Address != "") {
       const ips = option.ipv4Address.split("/")
-      console.debug("tunIp ", ips)
+      Logger.debug('ClashVPN', "tunIp ", ips)
       const prefixLength = ips.length > 1 ? parseInt(ips[1]) : 30
       vpnConfig.addresses[0] = new AddressWithPrefix(new Address(ips[0], 1), prefixLength)
       vpnConfig.isIPv4Accepted = true
@@ -282,7 +283,7 @@ export class MeowVpnService extends CommonVpnService {
       // TODO ohos 不支持
       // not use option.bypassDomain option.port
     }
-    console.debug("vpnConfig", JSON.stringify(vpnConfig))
+    Logger.debug('vpnConfig', `JSON.stringify(vpnConfig)`)
     return vpnConfig;
   }
   override async startVpn(): Promise<boolean> {
@@ -292,7 +293,7 @@ export class MeowVpnService extends CommonVpnService {
       try {
         this.vpnConnection.destroy()
       } catch (e) {
-        console.warn("ClashVPN", `startVpn 清理旧 VpnConnection 失败: ${String(e)}`)
+        Logger.warn('ClashVPN', `startVpn 清理旧 VpnConnection 失败: ${String(e)}`)
       }
       this.vpnConnection = undefined
       // 系统级 VPN 连接销毁后需要时间回收 TUN 路由/protect 通道，
@@ -320,7 +321,7 @@ export class MeowVpnService extends CommonVpnService {
       }
       return false
     } catch (error) {
-      console.error("ClashVPN  error ", error)
+      Logger.error('ClashVPN', "ClashVPN  error ", error)
       this.stopVpn()
       return false
     }
@@ -339,16 +340,16 @@ export class MeowVpnService extends CommonVpnService {
    */
   private async onNetworkChanged(): Promise<void> {
     if (this.isStopped || Date.now() < this.ignoreNetworkChangeUntil) {
-      console.info('ClashVPN ignore network change in startup window or stopped')
+      Logger.info('ClashVPN', 'ClashVPN ignore network change in startup window or stopped')
       return
     }
-    console.info('ClashVPN network changed, refreshing DNS and connections via NAPI')
+    Logger.info('ClashVPN', 'ClashVPN network changed, refreshing DNS and connections via NAPI')
     try {
       const closeStartedAt = Date.now()
       closeConnections()
-      console.info(`ClashVPN closeConnections cost ${Date.now() - closeStartedAt} ms`)
+      Logger.info('ClashVPN', `ClashVPN closeConnections cost ${Date.now() - closeStartedAt} ms`)
     } catch (e) {
-      console.warn(`ClashVPN closeConnections on net change failed: ${(e as Error).message}`)
+      Logger.warn('ClashVPN', `ClashVPN closeConnections on net change failed: ${(e as Error).message}`)
     }
     try {
       const dnsList = await NetworkChangeMonitor.readSystemDnsList()
@@ -356,7 +357,7 @@ export class MeowVpnService extends CommonVpnService {
         updateDns(dnsList)
       }
     } catch (e) {
-      console.warn(`ClashVPN updateDns on net change failed: ${(e as Error).message}`)
+      Logger.warn('ClashVPN', `ClashVPN updateDns on net change failed: ${(e as Error).message}`)
     }
   }
 
@@ -394,7 +395,7 @@ export class MeowVpnService extends CommonVpnService {
       tcp.on('message', (value: socket.LocalSocketMessageInfo) => {
         buffer += decoder.decodeToString(new Uint8Array(value.message), { stream: true })
         if (buffer.length > MAX_RPC_BUFFER_LEN) {
-          console.error("ClashVPN clash_go.sock frame buffer overflow, reset")
+          Logger.error('ClashVPN', "ClashVPN clash_go.sock frame buffer overflow, reset")
           buffer = ''
           return
         }
@@ -420,7 +421,7 @@ export class MeowVpnService extends CommonVpnService {
         if (!ackSettled) {
           failStart(new Error(msg))
         } else {
-          console.warn(`ClashVPN clash socket error after start: ${msg}`)
+          Logger.warn('ClashVPN', `ClashVPN clash socket error after start: ${msg}`)
         }
       })
       tcp.on('close', () => {
@@ -428,19 +429,19 @@ export class MeowVpnService extends CommonVpnService {
       })
 
       const socketPath = (this.context?.filesDir ?? '') + '/clash_go.sock'
-      console.info("ClashVPN connect start", tunFd)
+      Logger.debug('ClashVPN', "ClashVPN connect start", tunFd)
       tcp.connect({ address: { address: socketPath }, timeout: 3000 }).then(() => {
         if (this.clashSocket !== tcp) {
           closeVpnLocalSocket(tcp)
           failStart(new Error('clash socket superseded'))
           return
         }
-        console.info("ClashVPN connect ok", tunFd)
+        Logger.debug('ClashVPN', "ClashVPN connect ok", tunFd)
         tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) }).catch((e: Error) => {
           failStart(new Error(e?.message ?? 'startClash send failed'))
         })
       }).catch((e: Error) => {
-        console.error("ClashVPN connect failed ", e?.message ?? e)
+        Logger.error('ClashVPN', "ClashVPN connect failed ", e?.message ?? e)
         failStart(new Error(e?.message ?? 'startClash connect failed'))
       })
     })
@@ -461,7 +462,7 @@ export class MeowVpnService extends CommonVpnService {
           return
         }
         if (json.error !== undefined && json.error !== '') {
-          console.error("ClashVPN startClash failed", json.error)
+          Logger.error('ClashVPN', "ClashVPN startClash failed", json.error)
           onAckError(new Error(json.error))
         } else {
           onAckOk()
@@ -470,14 +471,14 @@ export class MeowVpnService extends CommonVpnService {
       }
       if (json.result === undefined || json.result === null || json.result === "") {
         if (!ackSettled && json.error !== undefined && json.error !== '') {
-          console.error("ClashVPN startClash failed (legacy frame)", json.error)
+          Logger.error('ClashVPN', "ClashVPN startClash failed (legacy frame)", json.error)
           onAckError(new Error(json.error))
         }
         return
       }
       const fd = JSON.parse(json.result as string) as Fd
       if (fd == undefined || typeof fd.id !== 'number' || typeof fd.value !== 'number') {
-        console.warn("ClashVPN ignore non-protect frame", frame)
+        Logger.warn('ClashVPN', "ClashVPN ignore non-protect frame", frame)
         return
       }
       if (this.isStopped || generation !== this.protectGeneration) {
@@ -491,7 +492,7 @@ export class MeowVpnService extends CommonVpnService {
       }
       this.scheduleProtect(task)
     } catch (e) {
-      console.error("ClashVPN message parse error", (e as Error)?.message ?? String(e), frame)
+      Logger.error('ClashVPN', "ClashVPN message parse error", (e as Error)?.message ?? String(e), frame)
     }
   }
 
@@ -502,7 +503,7 @@ export class MeowVpnService extends CommonVpnService {
       return
     }
     if (this.protectQueue.length >= MAX_PROTECT_QUEUE) {
-      console.error(`ClashVPN protect queue full (${MAX_PROTECT_QUEUE}), drop id=${task.id} fd=${task.value}`)
+      Logger.error('ClashVPN', `ClashVPN protect queue full (${MAX_PROTECT_QUEUE}), drop id=${task.id} fd=${task.value}`)
       return
     }
     this.protectQueue.push(task)
@@ -516,14 +517,14 @@ export class MeowVpnService extends CommonVpnService {
       }
       // 超过内核 5s 等待后不再 complete，防止迟到信号落到别的连接上
       if (Date.now() - task.startedAt >= PROTECT_GO_WAIT_MS) {
-        console.warn("ClashVPN protect succeeded after kernel wait window, skip setFdMap id=" + task.id)
+        Logger.warn('ClashVPN', "ClashVPN protect succeeded after kernel wait window, skip setFdMap id=" + task.id)
         return
       }
       setFdMap(task.id)
-      console.info("ClashVPN protect ok id=" + task.id + " fd=" + task.value)
+      Logger.debug('ClashVPN', "ClashVPN protect ok id=" + task.id + " fd=" + task.value)
     }).catch((protectErr: Error) => {
       // 失败不关闭内核仍持有的 fd，也不 setFdMap 伪装成功；内核侧超时/取消会返回 Err 中止拨号。
-      console.error("ClashVPN protect failed after retry, skip setFdMap for fd.id=" + task.id,
+      Logger.error('ClashVPN', "protect failed after retry, skip setFdMap for fd.id=" + task.id,
         protectErr?.message ?? String(protectErr))
     }).finally(() => {
       this.protectActive--
@@ -556,7 +557,7 @@ export class MeowVpnService extends CommonVpnService {
     try {
       stopTun()
     } catch (e) {
-      console.warn(`ClashVPN stopTun failed: ${(e as Error)?.message ?? String(e)}`)
+      Logger.warn('ClashVPN', `ClashVPN stopTun failed: ${(e as Error)?.message ?? String(e)}`)
     }
     super.stopVpn()
   }
@@ -626,7 +627,7 @@ export class MeowVpnService extends CommonVpnService {
   override async init(): Promise<void> {
     const home = await getHome(this.context)
     const workerThreads = getMeowWorkerThreads(this.context)
-    console.info(`[ClashLoad] initClash core=meow-rs home=${home} workers=${workerThreads}`)
+    Logger.info('ClashVPN', `[ClashLoad] initClash core=meow-rs home=${home} workers=${workerThreads}`)
     initClash(home, "1.0.0", workerThreads)
   }
 }

@@ -34,7 +34,7 @@ export class CrashUtils{
           }
         })
       } catch (error) {
-        console.error(`hiAppEvent.addWatcher failed: ${JSON.stringify(error)}`)
+        console.error(`hiAppEvent.addWatcher failed: ${String((error as Error)?.message || String(error))}`)
       }
     }
 

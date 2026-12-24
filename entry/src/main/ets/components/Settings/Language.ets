@@ -59,7 +59,7 @@ struct Language {
         try {
           this.promptAction.showToast({message: `切换错误，当前系统语言：${this.uiConfig.systemLanguage}`, duration: 2000 })
         } catch (e) {
-          console.error(`showToast failed: ${JSON.stringify(e)}`)
+          console.error(`showToast failed: ${String((e as Error)?.message || String(e))}`)
         }
         this.currentLanguage =  $r('app.string.Language_Subtitle')
     }

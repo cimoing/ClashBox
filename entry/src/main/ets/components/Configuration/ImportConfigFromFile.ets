@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 
 import {
   BIND_SHEET_MAIN_FONT_WEIGHT,
@@ -100,12 +101,12 @@ export struct ImportConfigFromFile {
         // 接收信息
         try {
           const params: ConfigData = ctx?.pathInfo?.param as ConfigData
-          console.log('ClashBox#ImportConfigFromFile#onReady 版本详情页接收的params：', JSON.stringify(params))
+          Logger.info('ImportConfig', '文件导入页接收参数 configId=' + (params?.configId ?? ''))
           if (params) {
             this.configData = params
           }
         } catch (e) {
-          console.log(`ClashBox#ImportConfigFromFile#onReady Navigate onReady catch exception: ${JSON.stringify(e)}`)
+          Logger.info('ImportConfigFromFile', `ClashBox#ImportConfigFromFile#onReady Navigate onReady catch exception: ${String((e as Error)?.message || String(e))}`)
         }
       })
       .animation({ duration:  this.uiConfig.animationSpeed , curve: Curve.Ease })

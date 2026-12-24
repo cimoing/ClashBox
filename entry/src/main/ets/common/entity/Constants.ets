@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { ClashConfig, Dns, DnsEnhancedMode, LogLevel, RouteMode,
   Sniff,
   TunStack } from "proxy_core";
@@ -150,7 +151,7 @@ export function filterStringsByBooleans(booleanJsonStr: string, mode: 'string' |
 
     // 检查数组长度是否一致，防止逻辑错误
     if (booleanArray.length !== stringArray.length) {
-      console.error("Error: 数组长度不一致，无法进行对应过滤。");
+      Logger.error('Constants', "Error: 数组长度不一致，无法进行对应过滤。");
       return JSON.stringify(showHomeCard); // 返回默认数组
     }
     // 过滤逻辑
@@ -166,7 +167,7 @@ export function filterStringsByBooleans(booleanJsonStr: string, mode: 'string' |
       return filteredArray
     }
   } catch (error) {
-    console.error("处理JSON字符串时发生错误:", error);
+    Logger.error('Constants', "处理JSON字符串时发生错误:", error);
     return JSON.stringify(showHomeCard); // 发生异常时返回默认数组
   }
 }

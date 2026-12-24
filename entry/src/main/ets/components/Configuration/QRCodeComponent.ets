@@ -187,7 +187,7 @@ export struct QRCodeDialog {
         try {
           fs.close(file.fd);
         } catch (e) {
-          hilog.warn(0x0000, TAG, `Failed to close file: ${JSON.stringify(e)}`);
+          hilog.warn(0x0000, TAG, `Failed to close file: ${String((e as Error)?.message || String(e))}`);
         }
       }
     }

@@ -292,7 +292,7 @@ function shareLog(content: string) {
     try {
       AppContext.tryGetUIContext()?.getPromptAction().showToast({ message: '当前设备不支持分享' })
     } catch (e) {
-      console.error(`showToast failed: ${JSON.stringify(e)}`)
+      console.error(`showToast failed: ${String((e as Error)?.message || String(e))}`)
     }
   }
 }

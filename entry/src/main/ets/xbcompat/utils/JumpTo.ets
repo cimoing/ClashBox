@@ -43,7 +43,7 @@ export async function Xb_HandleMailto(address: string) {
       uri: address
     })
   } catch (error) {
-    console.error(`startAbility mailto failed with ${JSON.stringify(error)}`)
+    console.error(`startAbility mailto failed with ${String((error as Error)?.message || String(error))}`)
   }
 }
 
@@ -84,7 +84,7 @@ export function Xb_HandleMail(email:string, subject: string, content: string) {
   context.startAbilityByType("mail", wantParam, abilityStartCallback,
     (err) => {
       if (err) {
-        console.error(`startAbilityByType fail, err: ${JSON.stringify(err)}`);
+        console.error(`startAbilityByType fail, err: ${String((err as Error)?.message || String(err))}`);
       } else {
         console.log(`success`);
       }

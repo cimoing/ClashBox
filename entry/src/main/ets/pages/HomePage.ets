@@ -601,7 +601,7 @@ struct Home {
 
   /** 卡片编辑页面显示监听 */
   ShowHomeEditChange() {
-    hilog.info(0xFF00, "HomeTestTag", "进入卡片编辑页面显示监听  %{public}s")
+    hilog.info(0xFF00, "HomeTestTag", "进入卡片编辑页面显示监听")
     if (this.isShowHomeEdit && !this.isShowCardEdit) {
       this.stopAnim()
       this.startAnim()

@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core/src/main/ets/utils/Logger'
 import { distributedKVStore, relationalStore } from '@kit.ArkData'
 import { common } from '@kit.AbilityKit'
 import { hilog } from '@kit.PerformanceAnalysisKit'
@@ -116,7 +117,7 @@ export class AccessControlRdb {
 
       hilog.info(0x0000, TAG, '数据库初始化成功')
     } catch (error) {
-      hilog.error(0x0000, TAG, `数据库初始化失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `数据库初始化失败: ${String((error as Error)?.message || String(error))}`)
       throw new Error(error)
     }
   }
@@ -138,7 +139,7 @@ export class AccessControlRdb {
       this.rdbStore?.executeSql('CREATE INDEX IF NOT EXISTS idx_app_name ON access_control_apps(app_name)')
       this.rdbStore?.executeSql('CREATE INDEX IF NOT EXISTS idx_package_name ON access_control_apps(package_name)')
     } catch (error) {
-      hilog.error(0x0000, TAG, `创建表结构失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `创建表结构失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     }
   }
@@ -173,7 +174,7 @@ export class AccessControlRdb {
       resultSet = await this.rdbStore!.query(predicates)
       return this.parseResultSetToUIList(resultSet)
     } catch (error) {
-      hilog.error(0x0000, TAG, `getAppsByDomain 查询失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `getAppsByDomain 查询失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { resultSet?.close() } catch (_) {}
@@ -202,7 +203,7 @@ export class AccessControlRdb {
       resultSet = await this.rdbStore!.query(predicates)
       return this.parseResultSetToUIList(resultSet)
     } catch (error) {
-      hilog.error(0x0000, TAG, `getAllApps 查询失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `getAllApps 查询失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { resultSet?.close() } catch (_) {}
@@ -234,7 +235,7 @@ export class AccessControlRdb {
       }
       return apps
     } catch (error) {
-      hilog.error(0x0000, TAG, `查询应用列表失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `查询应用列表失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { resultSet?.close() } catch (_) {}
@@ -298,7 +299,7 @@ export class AccessControlRdb {
         resultSet = await this.rdbStore!.query(countPredicates)
         currentCount = resultSet.rowCount
       } catch (error) {
-        hilog.error(0x0000, TAG, `toggleSelection 查询数量失败: ${JSON.stringify(error)}`)
+        hilog.error(0x0000, TAG, `toggleSelection 查询数量失败: ${String((error as Error)?.message || String(error))}`)
         throw error as Error
       } finally {
         try { resultSet?.close() } catch (_) {}
@@ -327,7 +328,7 @@ export class AccessControlRdb {
       return true // 操作成功
     } catch (e) {
       this.rollBackTransaction()
-      hilog.error(0x0000, TAG, `切换状态失败: ${JSON.stringify(e)}`)
+      hilog.error(0x0000, TAG, `切换状态失败: ${String((e as Error)?.message || String(e))}`)
       throw e as Error
     }
   }
@@ -411,7 +412,7 @@ export class AccessControlRdb {
     try {
       return await this.rdbStore!.delete(predicates)
     } catch (error) {
-      hilog.error(0x0000, TAG, `removeAppFromDomain 删除失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `removeAppFromDomain 删除失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     }
   }
@@ -466,7 +467,7 @@ export class AccessControlRdb {
     try {
       return await this.rdbStore!.delete(predicates)
     } catch (error) {
-      hilog.error(0x0000, TAG, `deleteAppCompletely 删除失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `deleteAppCompletely 删除失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     }
   }
@@ -550,7 +551,7 @@ export class AccessControlRdb {
         hilog.error(0x0000, TAG, `#migrateFromOldStorage 迁移事务执行失败: ${errorMsg}`)
         // 打印堆栈以便追踪具体是哪一行出错
         if (e instanceof Error) {
-          console.error(e.stack)
+          Logger.error('AccessControlRdb', String(e.stack))
         }
         this.rollBackTransaction()
         throw e
@@ -600,7 +601,7 @@ export class AccessControlRdb {
       resultSet = await this.rdbStore!.query(predicates)
       return this.parseResultSetToUIList(resultSet)
     } catch (error) {
-      hilog.error(0x0000, TAG, `searchApps 查询失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `searchApps 查询失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { resultSet?.close() } catch (_) {}
@@ -640,7 +641,7 @@ export class AccessControlRdb {
       hilog.info(0x0000, TAG, `应用信息更新成功: ${oldPackageName} -> ${newInfo.package_name}`)
     } catch (e) {
       this.rollBackTransaction()
-      hilog.error(0x0000, TAG, `应用信息更新失败: ${JSON.stringify(e)}`)
+      hilog.error(0x0000, TAG, `应用信息更新失败: ${String((e as Error)?.message || String(e))}`)
       throw e
     }
   }
@@ -669,7 +670,7 @@ export class AccessControlRdb {
     try {
       return await this.rdbStore!.delete(predicates)
     } catch (error) {
-      hilog.error(0x0000, TAG, `batchRemoveFromDomain 删除失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `batchRemoveFromDomain 删除失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     }
   }
@@ -768,7 +769,7 @@ export class AccessControlRdb {
       }
       return actualToUnselect // 返回实际被取消选中的包名
     } catch (error) {
-      hilog.error(0x0000, TAG, `batchToggleSelection 失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `batchToggleSelection 失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { currentRs?.close() } catch (_) {}
@@ -789,7 +790,7 @@ export class AccessControlRdb {
     try {
       return await this.rdbStore!.insert('access_control_apps', valueBucket, relationalStore.ConflictResolution.ON_CONFLICT_REPLACE)
     } catch (error) {
-      hilog.error(0x0000, TAG, `insertOrReplaceApp 写入失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `insertOrReplaceApp 写入失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     }
   }
@@ -839,7 +840,7 @@ export class AccessControlRdb {
       }
       return rowCount
     } catch (error) {
-      hilog.error(0x0000, TAG, `saveOrMergeApp 写入失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `saveOrMergeApp 写入失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { resultSet?.close() } catch (_) {}
@@ -864,7 +865,7 @@ export class AccessControlRdb {
       }
       return apps
     } catch (error) {
-      hilog.error(0x0000, TAG, `查询应用列表失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `查询应用列表失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     } finally {
       try { resultSet?.close() } catch (_) {}
@@ -890,24 +891,24 @@ export class AccessControlRdb {
       }
       return apps
     } catch (error) {
-      hilog.error(0x0000, TAG, `parseResultSetToUIList 解析失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `parseResultSetToUIList 解析失败: ${String((error as Error)?.message || String(error))}`)
       throw error as Error
     }
   }
 
   private beginTransaction(): void {
     try { this.rdbStore?.beginTransaction() } catch (error) {
-      hilog.error(0x0000, TAG, `beginTransaction 失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `beginTransaction 失败: ${String((error as Error)?.message || String(error))}`)
     }
   }
   private commitTransaction(): void {
     try { this.rdbStore?.commit() } catch (error) {
-      hilog.error(0x0000, TAG, `commitTransaction 失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `commitTransaction 失败: ${String((error as Error)?.message || String(error))}`)
     }
   }
   private rollBackTransaction(): void {
     try { this.rdbStore?.rollBack() } catch (error) {
-      hilog.error(0x0000, TAG, `rollBackTransaction 失败: ${JSON.stringify(error)}`)
+      hilog.error(0x0000, TAG, `rollBackTransaction 失败: ${String((error as Error)?.message || String(error))}`)
     }
   }
   private ensureInitialized(): void {
@@ -922,7 +923,7 @@ export class AccessControlRdb {
       try {
         await this.rdbStore.close()
       } catch (error) {
-        hilog.error(0x0000, TAG, `close 失败: ${JSON.stringify(error)}`)
+        hilog.error(0x0000, TAG, `close 失败: ${String((error as Error)?.message || String(error))}`)
       } finally {
         this.rdbStore = null
       }

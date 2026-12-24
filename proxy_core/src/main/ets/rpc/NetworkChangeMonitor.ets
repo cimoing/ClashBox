@@ -1,3 +1,4 @@
+import { Logger } from '../utils/Logger'
 import { connection } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
@@ -26,25 +27,25 @@ export class NetworkChangeMonitor {
     try {
       this.netConnection = connection.createNetConnection()
       this.netConnection.on('netAvailable', (_data: connection.NetHandle) => {
-        console.info('NetworkChangeMonitor netAvailable')
+        Logger.info('NetMonitor', 'NetworkChangeMonitor netAvailable')
         this.schedule()
       })
       this.netConnection.on('netLost', (_data: connection.NetHandle) => {
-        console.info('NetworkChangeMonitor netLost')
+        Logger.info('NetMonitor', 'NetworkChangeMonitor netLost')
         this.schedule()
       })
       this.netConnection.on('netConnectionPropertiesChange', (_data: connection.NetConnectionPropertyInfo) => {
-        console.info('NetworkChangeMonitor netConnectionPropertiesChange')
+        Logger.info('NetMonitor', 'NetworkChangeMonitor netConnectionPropertiesChange')
         this.schedule()
       })
       this.netConnection.register((error: BusinessError) => {
         if (error) {
-          console.error(`NetworkChangeMonitor register failed: ${error.code} ${error.message}`)
+          Logger.error('NetMonitor', `NetworkChangeMonitor register failed: ${error.code} ${error.message}`)
         }
       })
       this.registered = true
     } catch (e) {
-      console.error(`NetworkChangeMonitor start failed: ${(e as Error).message}`)
+      Logger.error('NetMonitor', `NetworkChangeMonitor start failed: ${(e as Error).message}`)
     }
   }
 
@@ -61,11 +62,11 @@ export class NetworkChangeMonitor {
     try {
       this.netConnection.unregister((error: BusinessError) => {
         if (error) {
-          console.warn(`NetworkChangeMonitor unregister failed: ${error.code} ${error.message}`)
+          Logger.warn('NetMonitor', `NetworkChangeMonitor unregister failed: ${error.code} ${error.message}`)
         }
       })
     } catch (e) {
-      console.warn(`NetworkChangeMonitor stop failed: ${(e as Error).message}`)
+      Logger.warn('NetMonitor', `NetworkChangeMonitor stop failed: ${(e as Error).message}`)
     }
     this.netConnection = undefined
     this.registered = false
@@ -86,7 +87,7 @@ export class NetworkChangeMonitor {
       }
       return list.join(',')
     } catch (e) {
-      console.warn(`NetworkChangeMonitor readSystemDnsList failed: ${(e as Error).message}`)
+      Logger.warn('NetMonitor', `NetworkChangeMonitor readSystemDnsList failed: ${(e as Error).message}`)
       return ''
     }
   }
@@ -105,11 +106,11 @@ export class NetworkChangeMonitor {
         const ret = fn()
         if (ret && typeof (ret as Promise<void>).then === 'function') {
           (ret as Promise<void>).catch((err: Error) => {
-            console.warn(`NetworkChangeMonitor handler error: ${err.message}`)
+            Logger.warn('NetMonitor', `NetworkChangeMonitor handler error: ${err.message}`)
           })
         }
       } catch (e) {
-        console.warn(`NetworkChangeMonitor handler threw: ${(e as Error).message}`)
+        Logger.warn('NetMonitor', `NetworkChangeMonitor handler threw: ${(e as Error).message}`)
       }
     }, this.debounceMs)
   }

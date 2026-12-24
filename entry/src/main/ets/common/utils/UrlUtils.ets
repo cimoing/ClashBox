@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core';
 import { PromptAction } from "@kit.ArkUI";
 
 export class UrlUtils {
@@ -33,9 +34,9 @@ export class UrlUtils {
           message: '提取包名时发生错误:' + error,
         })
       } catch (e) {
-        console.error('showToast failed:', e);
+        Logger.error('UrlUtils', 'showToast failed', e);
       }
-      console.error('提取包名时发生错误:', error);
+      Logger.error('UrlUtils', '提取包名时发生错误', error);
       return '';
     }
   }
@@ -54,9 +55,9 @@ export class UrlUtils {
           message: '验证URL时发生错误:' + error,
         })
       } catch (e) {
-        console.error('showToast failed:', e);
+        Logger.error('UrlUtils', 'showToast failed', e);
       }
-      console.error('验证URL时发生错误:', error);
+      Logger.error('UrlUtils', '验证URL时发生错误', error);
       return false;
     }
   }

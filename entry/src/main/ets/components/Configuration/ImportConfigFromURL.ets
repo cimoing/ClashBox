@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import {
   BIND_SHEET_MAIN_FONT_WEIGHT,
   BIND_SHEET_MAIN_FONTSIZE,
@@ -114,7 +115,7 @@ export struct ImportConfigFromURL {
       // 接收信息
       try {
         const params: ConfigData = ctx?.pathInfo?.param as ConfigData
-        console.log('ClashBox#ImportConfigFromUrl#onReady 版本详情页接收的params：', JSON.stringify(params))
+        Logger.info('ImportConfig', 'URL 导入页接收参数 configId=' + (params?.configId ?? ''))
         if (params) {
           this.configData = params
           if (params.configId === 'newQR') {
@@ -122,7 +123,7 @@ export struct ImportConfigFromURL {
           }
         }
       } catch (e) {
-        console.log(`ClashBox#ImportConfigFromUrl#onReady Navigate onReady catch exception: ${JSON.stringify(e)}`)
+        Logger.info('ImportConfigFromURL', `ClashBox#ImportConfigFromUrl#onReady Navigate onReady catch exception: ${String((e as Error)?.message || String(e))}`)
       }
     })
     .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Ease })
@@ -237,7 +238,7 @@ export struct ImportConfigFromURL {
           this.configCustomDownloadingDialogController.close()
         })
         .catch((err: Error) => {
-          console.error("ClashBox下载配置失败：", err.message, err.stack);
+          Logger.error('ImportConfigFromURL', "ClashBox下载配置失败：", err.message, err.stack);
           this.isConfigDownloading = false
           Xb_ToastUtil.showToast({message: getResourceString($r('app.string.download_failed'), this) + `name: ${err.name}, message: ${err.message}, stack: ${err.stack}`})
           this.configCustomDownloadingDialogController.close()
@@ -254,7 +255,7 @@ export struct ImportConfigFromURL {
         this.isConfigDownloading = false
         this.configCustomDownloadingDialogController.close()
       } catch (e) {
-        console.error("ClashBox下载配置失败：", e.message, e.stack);
+        Logger.error('ImportConfigFromURL', "ClashBox下载配置失败：", e.message, e.stack);
         this.isConfigDownloading = false
         this.configCustomDownloadingDialogController.close()
         Xb_ToastUtil.showToast({message: getResourceString($r('app.string.download_failed'), this) + e.message || e})

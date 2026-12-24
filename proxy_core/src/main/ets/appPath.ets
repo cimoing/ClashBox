@@ -1,3 +1,4 @@
+import { Logger } from './utils/Logger'
 import { Context } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
 const profilesDirectoryName = "/profiles";
@@ -10,7 +11,7 @@ export async function getHome(context: Context | undefined): Promise<string>{
       await fs.mkdir(home)
     }
   } catch (e) {
-    console.error(`getHome mkdir failed: ${home}, err=${String(e)}`)
+    Logger.error('AppPath', `getHome mkdir failed: ${home}, err=${String(e)}`)
     throw e as Error
   }
   return home
@@ -22,7 +23,7 @@ export async function getProfilesPath(context: Context | undefined): Promise<str
       await fs.mkdir(dir)
     }
   } catch (e) {
-    console.error(`getProfilesPath mkdir failed: ${dir}, err=${String(e)}`)
+    Logger.error('AppPath', `getProfilesPath mkdir failed: ${dir}, err=${String(e)}`)
     throw e as Error
   }
   return dir
@@ -38,7 +39,7 @@ export async function getProfileDir(context: Context | undefined, id: string) {
       await fs.mkdir(directory + `/${id}`)
     }
   } catch (e) {
-    console.error(`getProfileDir mkdir failed: ${directory}/${id}, err=${String(e)}`)
+    Logger.error('AppPath', `getProfileDir mkdir failed: ${directory}/${id}, err=${String(e)}`)
     throw e as Error
   }
   return directory + `/${id}`

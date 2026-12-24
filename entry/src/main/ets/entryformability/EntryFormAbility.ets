@@ -44,7 +44,7 @@ export default class EntryFormAbility extends FormExtensionAbility {
       store.putSync('formId', list)
       store.flushSync()
     } catch (e) {
-      console.error(`onRemoveForm failed: ${JSON.stringify(e)}`)
+      console.error(`onRemoveForm failed: ${String((e as Error)?.message || String(e))}`)
     }
   }
 

@@ -95,7 +95,6 @@ struct PublicNetwork {
     .alignItems(HorizontalAlign.Start)
     .id('PublicNetworkId')
     .onVisibleAreaChange([0],(isExpanding: boolean, currentRatio: number) => {
-      console.debug('显示 PublicNetwork -', isExpanding, currentRatio)
 
       // 当组件显示的时候 -> 执行一次 IP刷新
       if (isExpanding) {

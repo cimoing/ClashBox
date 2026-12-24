@@ -63,7 +63,7 @@ class HoldingHandleUtil {
         });
       }
     } catch (e) {
-      hilog.error(0x4514, TAG, `开启适人握持事件失败: ${JSON.stringify(e)}`);
+      hilog.error(0x4514, TAG, `开启适人握持事件失败: ${String((e as Error)?.message || String(e))}`);
       this.isCapabilityAvailable = false;
     }
   }
@@ -79,7 +79,7 @@ class HoldingHandleUtil {
         hilog.info(0x4514, TAG, `适人握持事件已取消订阅`);
       }
     } catch (error) {
-      hilog.error(0x4514, TAG, `关闭适人握持事件失败: ${JSON.stringify(error)}`);
+      hilog.error(0x4514, TAG, `关闭适人握持事件失败: ${String((error as Error)?.message || String(error))}`);
     } finally {
     }
   }

@@ -1,3 +1,4 @@
+import { Logger } from './utils/Logger'
 import { relationalStore, ValuesBucket } from '@kit.ArkData'
 import { common } from '@kit.AbilityKit';
 import { Profile } from './Profile';
@@ -36,7 +37,7 @@ export class ProfileRepo {
         await this.upgradeDatabase(currentVersion);
       }
     } catch (error) {
-      console.error(`ProfileRepo.init 失败, code: ${error.code}, message: ${error.message}`);
+      Logger.error('ProfileRepo', `ProfileRepo.init 失败, code: ${error.code}, message: ${error.message}`);
     }
   }
 
@@ -45,34 +46,34 @@ export class ProfileRepo {
       try {
         await this.store!.executeSql("ALTER TABLE Profiles ADD COLUMN customUA TEXT;");
       } catch (e) {
-        console.warn("ProfileRepo 升级 V1->V2: 跳过");
+        Logger.warn('ProfileRepo', "ProfileRepo 升级 V1->V2: 跳过");
       }
     }
     if (oldVersion < 3) {
       try {
         await this.store!.executeSql("ALTER TABLE Profiles ADD COLUMN flag TEXT;");
       } catch (e) {
-        console.warn("ProfileRepo 升级 V2->V3: 跳过");
+        Logger.warn('ProfileRepo', "ProfileRepo 升级 V2->V3: 跳过");
       }
     }
     if (oldVersion < 4) {
       try {
         await this.store!.executeSql("ALTER TABLE Profiles ADD COLUMN overrideMode TEXT;");
       } catch (e) {
-        console.warn("ProfileRepo 升级 V3->V4: 跳过");
+        Logger.warn('ProfileRepo', "ProfileRepo 升级 V3->V4: 跳过");
       }
     }
     if (oldVersion < 5) {
       try {
         await this.store!.executeSql("ALTER TABLE Profiles ADD COLUMN customRules TEXT;");
       } catch (e) {
-        console.warn("ProfileRepo 升级 V4->V5: 跳过");
+        Logger.warn('ProfileRepo', "ProfileRepo 升级 V4->V5: 跳过");
       }
     }
     try {
       await this.store!.executeSql(`PRAGMA user_version = ${DB_VERSION};`);
     } catch (e) {
-      console.error(`ProfileRepo 更新 user_version 失败: ${String(e)}`);
+      Logger.error('ProfileRepo', `ProfileRepo 更新 user_version 失败: ${String(e)}`);
       throw e as Error;
     }
   }
@@ -97,7 +98,7 @@ export class ProfileRepo {
         "customRules TEXT)"
       this.store?.executeSql(SQL_CREATE_TABLE);
     } catch (e) {
-      console.error("initDb failure", e)
+      Logger.error('ProfileRepo', "initDb failure", e)
     }
   }
 
@@ -107,7 +108,7 @@ export class ProfileRepo {
     try {
       await this.store!.delete(predicates);
     } catch (e) {
-      console.error(`ProfileRepo.delete failed: ${String(e)}`);
+      Logger.error('ProfileRepo', `ProfileRepo.delete failed: ${String(e)}`);
       throw e as Error;
     }
   }
@@ -138,7 +139,7 @@ export class ProfileRepo {
         cursor.close();
       }
     } catch (e) {
-      console.error(`ProfileRepo.query failed: ${String(e)}`);
+      Logger.error('ProfileRepo', `ProfileRepo.query failed: ${String(e)}`);
       throw e as Error;
     }
   }
@@ -159,7 +160,7 @@ export class ProfileRepo {
           }
         })
         .catch((err: BusinessError) => {
-          console.error(`ProfileRepo.queryAll failed, code is ${err.code}, message is ${err.message}`);
+          Logger.error('ProfileRepo', `ProfileRepo.queryAll failed, code is ${err.code}, message is ${err.message}`);
           return [];
         })
     } else {
@@ -204,7 +205,7 @@ export class ProfileRepo {
         return 0
       }
     } catch (e) {
-      console.error(`ProfileRepo.addOrUpdate failed: ${String(e)}`);
+      Logger.error('ProfileRepo', `ProfileRepo.addOrUpdate failed: ${String(e)}`);
       throw e as Error;
     }
   }
@@ -216,7 +217,7 @@ export class ProfileRepo {
    */
   async updateOverrideMode(profileId: string, mode: 'rule' | 'script') {
     if (!this.store) {
-      console.error("ProfileRepo.updateOverrideMode: store is not initialized");
+      Logger.error('ProfileRepo', "ProfileRepo.updateOverrideMode: store is not initialized");
       return;
     }
     const predicates = new relationalStore.RdbPredicates('Profiles');
@@ -230,7 +231,7 @@ export class ProfileRepo {
     try {
       await this.store.update(value, predicates);
     } catch (error) {
-      console.error(`ProfileRepo.updateOverrideMode 失败, code: ${error.code}, message: ${error.message}`);
+      Logger.error('ProfileRepo', `ProfileRepo.updateOverrideMode 失败, code: ${error.code}, message: ${error.message}`);
     }
   }
 
@@ -255,7 +256,7 @@ export class ProfileRepo {
    */
   async updateCustomRules(profileId: string, rules: string[]) {
     if (!this.store) {
-      console.error("ProfileRepo.updateCustomRules: store is not initialized");
+      Logger.error('ProfileRepo', "ProfileRepo.updateCustomRules: store is not initialized");
       return;
     }
     const predicates = new relationalStore.RdbPredicates('Profiles');
@@ -268,7 +269,7 @@ export class ProfileRepo {
     try {
       await this.store.update(value, predicates);
     } catch (error) {
-      console.error(`ProfileRepo.updateCustomRules 失败, code: ${error.code}, message: ${error.message}`);
+      Logger.error('ProfileRepo', `ProfileRepo.updateCustomRules 失败, code: ${error.code}, message: ${error.message}`);
     }
   }
 
@@ -338,7 +339,7 @@ export class ProfileRepo {
       }
 
     } catch (e) {
-      console.error("ProfileRepo.getFromCursor 解析异常", e)
+      Logger.error('ProfileRepo', "ProfileRepo.getFromCursor 解析异常", e)
       details.subscriptionInfo = null
       details.proxySelected = new Map()
       details.customUA = "";

@@ -58,7 +58,7 @@ export struct ProviderPage {
    */
   async loadingChange(): Promise<void> {
     if (this.isLoading === -1) {
-      hilog.debug(0xFF00, "ProvidertestTag", "进入loadingChange状态改变执行 %{public}s")
+      hilog.debug(0xFF00, "ProvidertestTag", "进入loadingChange状态改变执行")
       const newlist = await ClashViewModel.getProviders()
       this.providerListData = newlist
       hilog.debug(0xFF00, "ProvidertestTag", "getProviders: %{public}s", JSON.stringify(newlist))

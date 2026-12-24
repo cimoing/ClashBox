@@ -239,7 +239,7 @@ struct ProxyPage {
                   .indicator(false)
                   .alignSelf(ItemAlign.Center)
                   .onGestureSwipe((index: number, extraInfo: SwiperAnimationEvent) => {
-                    hilog.info(0xFF00, "ProxyPagePanTag", "currentOffset: %{private}d", extraInfo.currentOffset)
+                    hilog.info(0xFF00, "ProxyPagePanTag", "currentOffset: %{public}d", extraInfo.currentOffset)
                     this.getUIContext().animateTo({ duration: this.uiConfig.animationSpeed }, () => {
                       // 当主tab栏竖排时不触发切换
                       // hilog.info(0xFF00, "ProxyLandscapeTag", "tab栏竖排状态: %{public}s", this.compVertical.value)

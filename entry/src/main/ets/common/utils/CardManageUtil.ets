@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { Context } from '@kit.AbilityKit'
 import { preferences } from '@kit.ArkData'
 import { formBindingData, formProvider } from '@kit.FormKit';
@@ -40,7 +41,7 @@ class CardManager {
     try {
       return (this.store?.getSync(key, defaultValue) as T | undefined) ?? (defaultValue as T)
     } catch (e) {
-      console.warn(`[CardManager] 读取 ${key} 失败 ${(e as Error).message}`)
+      Logger.warn('CardManageUtil', `[CardManager] 读取 ${key} 失败 ${(e as Error).message}`)
       return defaultValue as T
     }
   }
@@ -50,7 +51,7 @@ class CardManager {
     try {
       this.store?.putSync(key, value)
     } catch (e) {
-      console.warn(`[CardManager] 写入 ${key} 失败 ${(e as Error).message}`)
+      Logger.warn('CardManageUtil', `[CardManager] 写入 ${key} 失败 ${(e as Error).message}`)
     }
   }
 
@@ -59,7 +60,7 @@ class CardManager {
     try {
       this.store?.flushSync()
     } catch (e) {
-      console.warn(`[CardManager] 落盘失败 ${(e as Error).message}`)
+      Logger.warn('CardManageUtil', `[CardManager] 落盘失败 ${(e as Error).message}`)
     }
   }
 
@@ -69,7 +70,7 @@ class CardManager {
     try {
       this.store = preferences.getPreferencesSync(this.ctx, { name: this.storeName })
     } catch (e) {
-      console.warn(`[CardManager] 初始化持久化失败 ${(e as Error).message}`)
+      Logger.warn('CardManageUtil', `[CardManager] 初始化持久化失败 ${(e as Error).message}`)
       this.store = undefined
     }
   }
@@ -162,7 +163,7 @@ class CardManager {
       this.loadingTimer = setTimeout(() => {
         this.loadingTimer = undefined
         this.loadingActive = false
-        console.warn('[CardManager] card loading timeout, restoring confirmed proxyEnabled')
+        Logger.warn('CardManageUtil', '[CardManager] card loading timeout, restoring confirmed proxyEnabled')
         this.pushCartProxyMode(this.getProxyEnabled())
       }, this.loadingTimeoutMs)
     }

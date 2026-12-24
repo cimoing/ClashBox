@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { LengthMetrics, window } from "@kit.ArkUI";
 import { FunctionInfo } from "../../common/entity/PageArgumentEntity";
 import { customAnimationUtil } from "../../common/utils/Animation";
@@ -130,30 +131,30 @@ export struct WindowTopBar {
         icon: this.WindowMaximize ? $r('app.media.direction_down_left_and_direction_up_right') : $r('app.media.direction_down_right_and_direction_up_left'),
         image: true,
         onClick: async () => {
-          console.log(`#WindowDecorButtonModel 点击最大&最小化按钮`)
+          Logger.info('TopBar', `#WindowDecorButtonModel 点击最大&最小化按钮`)
           if (this.windowClass) {
             if (this.WindowMaximize) {
-              console.log(`#WindowDecorButtonModel 即将最小化`)
+              Logger.info('TopBar', `#WindowDecorButtonModel 即将最小化`)
               this.windowClass.recover()
                 .then(() => {
                 this.WindowMaximize = false
-                console.info(`#WindowDecorButtonModel Succeeded in recover the window. ${this.WindowMaximize}`)
+                Logger.info('TopBar', `#WindowDecorButtonModel Succeeded in recover the window. ${this.WindowMaximize}`)
               }).catch((err: BusinessError) => {
-                console.error(`#WindowDecorButtonModel 最小化失败：${err.code}, message: ${err.message}`)
+                Logger.error('TopBar', `#WindowDecorButtonModel 最小化失败：${err.code}, message: ${err.message}`)
               })
             } else {
-              console.log(`#WindowDecorButtonModel 即将最大化`)
+              Logger.info('TopBar', `#WindowDecorButtonModel 即将最大化`)
               this.windowClass.maximize()
                 .then(() => {
                   this.WindowMaximize = true
-                  console.info(`#WindowDecorButtonModel Succeeded in maximizing the window. ${this.WindowMaximize}`)
+                  Logger.info('TopBar', `#WindowDecorButtonModel Succeeded in maximizing the window. ${this.WindowMaximize}`)
                 })
                 .catch((err: BusinessError) => {
-                  console.error(`#WindowDecorButtonModel 最大化失败：${err.code}, message: ${err.message}`)
+                  Logger.error('TopBar', `#WindowDecorButtonModel 最大化失败：${err.code}, message: ${err.message}`)
                 })
             }
           } else {
-            console.error(`#WindowDecorButtonModel WindowClass不存在`)
+            Logger.error('TopBar', `#WindowDecorButtonModel WindowClass不存在`)
           }
         }
       },
@@ -162,7 +163,7 @@ export struct WindowTopBar {
         image: false,
         onClick: async () => {
           this.windowClass.minimize().catch((err: BusinessError) => {
-            console.error(`#WindowDecorButtonModel 最小化失败 code: ${err.code} message: ${err.message}`)
+            Logger.error('TopBar', `#WindowDecorButtonModel 最小化失败 code: ${err.code} message: ${err.message}`)
           })
         }
       },
@@ -175,9 +176,9 @@ export struct WindowTopBar {
           } else {
             // @SuppressWarnings syscap
             this.context.hideAbility().then(() => {
-              console.debug(`#WindowDecorButtonModel hideAbility success`);
+              Logger.debug('TopBar', `#WindowDecorButtonModel hideAbility success`);
             }).catch((err: BusinessError) => {
-              console.error(`#WindowDecorButtonModel hideAbility fail, code: ${err.code} message: ${err.message}, stack: ${JSON.stringify(err.stack)}`);
+              Logger.error('TopBar', `#WindowDecorButtonModel hideAbility fail, code: ${err.code} message: ${err.message}, stack: ${JSON.stringify(err.stack)}`);
             });
           }
         }

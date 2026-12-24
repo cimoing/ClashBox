@@ -189,7 +189,7 @@ class StatusBarUtils {
       this.isAdded = false;
       console.info("StatusBarUtils 状态栏图标已移除");
     } catch (e) {
-      console.error(`StatusBarUtils 移除失败: ${JSON.stringify(e)}`);
+      console.error(`StatusBarUtils 移除失败: ${String((e as Error)?.message || String(e))}`);
     }
   }
 
@@ -239,7 +239,7 @@ class StatusBarUtils {
       }
       console.info("StatusBarUtils 右键菜单已更新");
     } catch (e) {
-      console.error(`StatusBarUtils 更新菜单失败: ${JSON.stringify(e)}`);
+      console.error(`StatusBarUtils 更新菜单失败: ${String((e as Error)?.message || String(e))}`);
     }
   }
 
@@ -256,7 +256,7 @@ class StatusBarUtils {
       }
       console.info(`StatusBarUtils 弹窗高度已更新为: ${height}`);
     } catch (e) {
-      console.error(`StatusBarUtils 更新高度失败: ${JSON.stringify(e)}`);
+      console.error(`StatusBarUtils 更新高度失败: ${String((e as Error)?.message || String(e))}`);
     }
   }
 
@@ -273,7 +273,7 @@ class StatusBarUtils {
         context.showAbility().then(() => {
           console.info(`StatusBarUtils.setIconClickCallback.showAbility success`);
         }).catch((err: BusinessError) => {
-          console.error(`StatusBarUtils.setIconClickCallback.showAbility fail, err: ${JSON.stringify(err)}`);
+          console.error(`StatusBarUtils.setIconClickCallback.showAbility fail, err: ${String((err as Error)?.message || String(err))}`);
         });
         console.info(`StatusBarUtils.setIconClickCallback 已注册默认监听 -> 打开应用窗口`)
       }

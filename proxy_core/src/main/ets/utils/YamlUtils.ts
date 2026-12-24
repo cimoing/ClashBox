@@ -1,3 +1,4 @@
+import { Logger } from './Logger'
 import { parse, stringify, parseDocument, isScalar, isSeq, isMap } from 'yaml';
 import type { Scalar, YAMLSeq, YAMLMap } from 'yaml';
 import { util } from '@kit.ArkTS';
@@ -15,7 +16,7 @@ export class YamlUtils {
       YamlUtils.fixInfiniteScalars(doc.contents);
       return doc.toJS() as Record<string, Object | undefined>;
     } catch (e) {
-      console.warn('YAML 安全解析失败，回退普通解析:', e);
+      Logger.warn('YamlUtils', 'YAML 安全解析失败，回退普通解析:', e);
       return YamlUtils.parseYamlSafe(yamlContent);
     }
   }
@@ -204,7 +205,7 @@ export class YamlUtils {
       YamlUtils.deepMerge(base, ov)
       return stringify(base)
     } catch (e) {
-      console.warn('YAML 覆写合并失败，保留原配置:', e)
+      Logger.warn('YamlUtils', 'YAML 覆写合并失败，保留原配置:', e)
       return yamlContent
     }
   }
@@ -218,7 +219,7 @@ export class YamlUtils {
         try {
           this.fixTlsFingerprints(doc);
         } catch (e) {
-          console.warn("TLS 指纹修正失败，跳过:", e);
+          Logger.warn('YamlUtils', "TLS 指纹修正失败，跳过:", e);
         }
       }
 
@@ -226,7 +227,7 @@ export class YamlUtils {
       try {
         this.fixAnyTlsAlpn(doc);
       } catch (e) {
-        console.warn("anytls alpn 补全失败，跳过:", e);
+        Logger.warn('YamlUtils', "anytls alpn 补全失败，跳过:", e);
       }
 
       // --- 插入/清理 rules ---
@@ -351,7 +352,7 @@ export class YamlUtils {
           }
         }
       } catch (e) {
-        console.warn("providers lazy 注入失败，跳过:", e);
+        Logger.warn('YamlUtils', "providers lazy 注入失败，跳过:", e);
       }
 
       // 按需插入 dns 代理节点：仅当最终规则中存在以 dns 为动作的规则
@@ -385,7 +386,7 @@ export class YamlUtils {
 
       return stringify(doc);
     } catch (e) {
-      console.error("YAML 注入字段失败，返回原内容:", e);
+      Logger.error('YamlUtils', "YAML 注入字段失败，返回原内容:", e);
       return yamlContent;
     }
   }
@@ -419,7 +420,7 @@ export class YamlUtils {
       }
       return changed ? stringify(doc) : yamlContent;
     } catch (e) {
-      console.warn("providers lazy 注入失败，返回原内容:", e);
+      Logger.warn('YamlUtils', "providers lazy 注入失败，返回原内容:", e);
       return yamlContent;
     }
   }
@@ -512,7 +513,7 @@ export class YamlUtils {
             proxyList.push(proxy);
             proxyNames.push(name);
           } catch (e) {
-            console.warn("解析单条 vmess 链接失败", e);
+            Logger.warn('YamlUtils', "解析单条 vmess 链接失败", e);
           }
         } else if (trimLine.startsWith('ss://')) {
           // Shadowsocks 解析逻辑略 (SIP002)
@@ -552,7 +553,7 @@ export class YamlUtils {
 
       return finalYaml;
     } catch (e) {
-      console.error("Universal 订阅转换失败:", e);
+      Logger.error('YamlUtils', "Universal 订阅转换失败:", e);
       return null;
     }
   }
@@ -583,7 +584,7 @@ static extractMatchTarget(yamlContent: string): string {
       }
     }
   } catch (e) {
-    console.error('extractMatchTarget 解析失败', e);
+    Logger.error('YamlUtils', 'extractMatchTarget 解析失败', e);
   }
   return 'DIRECT';
 }
@@ -600,7 +601,7 @@ static extractMatchTarget(yamlContent: string): string {
     // 执行用户脚本 (如果有)
     if (scriptContent && scriptContent.trim().length > 0) {
       try {
-        console.info(`[YamlUtils] 开始执行配置 [${profileName}] 的 JS 脚本`);
+        Logger.info('YamlUtils', `[YamlUtils] 开始执行配置 [${profileName}] 的 JS 脚本`);
         // YAML 转 JSON
         const doc = parse(yamlContent);
         const configJsonStr = JSON.stringify(doc);
@@ -609,9 +610,9 @@ static extractMatchTarget(yamlContent: string): string {
         // JSON 转回 YAML
         const modifiedDoc = JSON.parse(modifiedConfigJsonStr);
         processedYaml = stringify(modifiedDoc);
-        console.info(`[YamlUtils] 配置 [${profileName}] JS 脚本执行完毕`);
+        Logger.info('YamlUtils', `[YamlUtils] 配置 [${profileName}] JS 脚本执行完毕`);
       } catch (e) {
-        console.error(`[YamlUtils] 执行用户脚本失败: ${e}`);
+        Logger.error('YamlUtils', `[YamlUtils] 执行用户脚本失败: ${e}`);
         throw e; // 抛出异常让上层感知
       }
     }

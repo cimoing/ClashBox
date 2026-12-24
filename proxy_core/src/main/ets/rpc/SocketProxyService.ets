@@ -1,3 +1,4 @@
+import { Logger } from '../utils/Logger'
 import { socket, vpnExtension } from '@kit.NetworkKit';
 import {  RpcResult } from './RpcRequest';
 import { JSON, util } from '@kit.ArkTS';
@@ -59,11 +60,11 @@ export class SocketProxyService implements IClashManager {
     this.consecutiveConnectFailures = 0
     // 切网瞬间 RPC 可能失败，但进程通常仍活着；保持 active 以免误重启
     this.active = true
-    console.info('SocketProxyService network changed, enter grace (DNS/conn refresh on VPN side)')
+    Logger.info('SocketProxy', 'SocketProxyService network changed, enter grace (DNS/conn refresh on VPN side)')
     try {
       await this.setNetIpMacInfo()
     } catch (e) {
-      console.warn(`SocketProxyService setNetIpMacInfo on net change: ${(e as Error).message}`)
+      Logger.warn('SocketProxy', `SocketProxyService setNetIpMacInfo on net change: ${(e as Error).message}`)
     }
   }
 
@@ -91,7 +92,7 @@ export class SocketProxyService implements IClashManager {
   /** 检测 connection refused 类错误并触发全局自愈回调（连续失败达到阈值才通知） */
   private notifyConnectionRefused(e: Error): void {
     if (this.isInNetworkChangeGrace()) {
-      console.warn('SocketProxyService skip connection-refused recovery during network change grace')
+      Logger.warn('SocketProxy', 'SocketProxyService skip connection-refused recovery during network change grace')
       return
     }
     const msg = e?.message ?? String(e)
@@ -120,38 +121,38 @@ export class SocketProxyService implements IClashManager {
   }
   async loadConfig(config: UpdateConfigParams): Promise<string> {
     config['profile-id'] = config['profile-id'] + "/config"
-    console.info(`[ClashLoad] RPC load profileId=${config['profile-id']}`)
+    Logger.info('SocketProxy', `[ClashLoad] RPC load profileId=${config['profile-id']}`)
     try {
       let result = await this.sendMessageRequest(ClashRpcType.load, [JSON.stringify(config)])
       const text = (result ?? "") as string
-      console.info(`[ClashLoad] RPC load 返回 length=${text.length} result=${text}`)
+      Logger.info('SocketProxy', `[ClashLoad] RPC load 返回 length=${text.length}`)
       return text
     } catch (e) {
-      console.error(`[ClashLoad] RPC load 异常 err=${String(e)}`)
+      Logger.error('SocketProxy', `[ClashLoad] RPC load 异常 err=${String(e)}`)
       throw e as Error
     }
   }
   async vailConfig(filepath: string){
-    console.info(`[ClashLoad] RPC validConfig path=${filepath}`)
+    Logger.info('SocketProxy', `[ClashLoad] RPC validConfig path=${filepath}`)
     try {
       let result = await this.sendMessageRequest(ClashRpcType.validConfig, [filepath])
       const text = (result ?? "") as string
-      console.info(`[ClashLoad] RPC validConfig 返回 length=${text.length} result=${text}`)
+      Logger.info('SocketProxy', `[ClashLoad] RPC validConfig 返回 length=${text.length}`)
       return text
     } catch (e) {
-      console.error(`[ClashLoad] RPC validConfig 异常 err=${String(e)}`)
+      Logger.error('SocketProxy', `[ClashLoad] RPC validConfig 异常 err=${String(e)}`)
       throw e as Error
     }
   }
   async downloadConfig(url: string, agent: string, filePath: string){
-    console.info(`[ClashLoad] RPC downloadConfig urlLen=${url.length} agent=${agent} path=${filePath}`)
+    Logger.info('SocketProxy', `[ClashLoad] RPC downloadConfig urlLen=${url.length} agent=${agent} path=${filePath}`)
     try {
       let result = await this.sendMessageRequest(ClashRpcType.downloadConfig, [url, agent, filePath])
       const text = (result ?? "") as string
-      console.info(`[ClashLoad] RPC downloadConfig 返回 length=${text.length} result=${text.substring(0, 200)}`)
+      Logger.info('SocketProxy', `[ClashLoad] RPC downloadConfig 返回 length=${text.length}`)
       return text
     } catch (e) {
-      console.error(`[ClashLoad] RPC downloadConfig 异常 err=${String(e)}`)
+      Logger.error('SocketProxy', `[ClashLoad] RPC downloadConfig 异常 err=${String(e)}`)
       throw e as Error
     }
   }
@@ -163,7 +164,7 @@ export class SocketProxyService implements IClashManager {
       let result = await this.sendMessageRequest(ClashRpcType.SetNetInterfaces, [jsonParams])
       return result as string;
     }catch (e) {
-      console.warn("setNetIpMacInfo 不支持注入网卡信息")
+      Logger.warn('SocketProxy', "setNetIpMacInfo 不支持注入网卡信息")
     }
     return "";
   }
@@ -171,7 +172,7 @@ export class SocketProxyService implements IClashManager {
     try {
       await this.sendMessageRequest(ClashRpcType.SetSystemDns, [dns])
     }catch (e) {
-      console.warn("setSystemDns 不支持注入DNS")
+      Logger.warn('SocketProxy', "setSystemDns 不支持注入DNS")
     }
   }
   async queryTrafficTotal(onlyProxy: boolean): Promise<Traffic> {
@@ -226,7 +227,7 @@ export class SocketProxyService implements IClashManager {
     let ipInfo = await queryCurrentIpInfo(enableIpv6)
 
     if (ipInfo) {
-      console.log(`IPtest SocketProxyService#checkIpInfo IP: ${ipInfo.ip}, Country: ${ipInfo.country}`)
+      Logger.info('SocketProxy', `IPtest SocketProxyService#checkIpInfo IP: ${ipInfo.ip}, Country: ${ipInfo.country}`)
       return {
         ip: ipInfo.ip,
         country: ipInfo.country
@@ -234,25 +235,25 @@ export class SocketProxyService implements IClashManager {
     }
 
     // API 失败时再试 1 次，缩短首页最坏等待
-    console.warn(`IPtest SocketProxyService#checkIpInfo 首次 API 请求失败，准备重试`)
+    Logger.warn('SocketProxy', `IPtest SocketProxyService#checkIpInfo 首次 API 请求失败，准备重试`)
     await new Promise<void>((r: Function) => { setTimeout(r, 1000); });
     ipInfo = await queryCurrentIpInfo(enableIpv6)
     if (ipInfo) {
-      console.log(`IPtest SocketProxyService#checkIpInfo 重试成功 IP: ${ipInfo.ip}`)
+      Logger.info('SocketProxy', `IPtest SocketProxyService#checkIpInfo 重试成功 IP: ${ipInfo.ip}`)
       return {
         ip: ipInfo.ip,
         country: ipInfo.country
       } as IpInfo
     }
-    console.warn(`IPtest SocketProxyService#checkIpInfo 重试仍失败`)
+    Logger.warn('SocketProxy', `IPtest SocketProxyService#checkIpInfo 重试仍失败`)
 
     // 两轮 HTTP 都失败后不再查出口 IP，避免首页再空等一轮
-    console.warn(`IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，回退 Unknown`)
+    Logger.warn('SocketProxy', `IPtest SocketProxyService#checkIpInfo 所有 API 请求失败，回退 Unknown`)
     let country = ''
     try {
       country = await this.sendMessageRequest(ClashRpcType.getCountryCode, ['Unknown']) as string
     } catch (e) {
-      console.warn(`IPtest SocketProxyService#checkIpInfo getCountryCode failed: ${(e as Error).message}`)
+      Logger.warn('SocketProxy', `IPtest SocketProxyService#checkIpInfo getCountryCode failed: ${(e as Error).message}`)
     }
 
     return {
@@ -308,7 +309,7 @@ export class SocketProxyService implements IClashManager {
     try {
       await fs.copy(uri, fileUri.getUriFromPath(temp))
     } catch (e) {
-      console.error(`upLoadProvider copy failed: ${String(e)}`)
+      Logger.error('SocketProxy', `upLoadProvider copy failed: ${String(e)}`)
       throw e as Error
     }
     return  (await this.sendMessageRequest(ClashRpcType.uploadProvider,[provider.name, temp])) as string
@@ -365,10 +366,10 @@ export class SocketProxyService implements IClashManager {
   async vpnConfigIsLoad(): Promise<boolean> {
     try {
       let result = await this.sendMessageRequest(ClashRpcType.VpnConfigInited)
-      console.info(`[ClashLoad] RPC VpnConfigInited raw=${result}`)
+      Logger.info('SocketProxy', `[ClashLoad] RPC VpnConfigInited raw=${result}`)
       return result  == "true"
     }catch (e) {
-      console.error(`[ClashLoad] RPC VpnConfigInited 异常 err=${String(e)}`)
+      Logger.error('SocketProxy', `[ClashLoad] RPC VpnConfigInited 异常 err=${String(e)}`)
       return false;
     }
   }
@@ -378,14 +379,14 @@ export class SocketProxyService implements IClashManager {
     try {
       this.vpnConnection = vpnExtension.createVpnConnection(this.context as common.VpnExtensionContext);
       tunFd = await this.vpnConnection.create(config)
-      console.info("ClashVPN", `获取tunFd: ${tunFd}`)
+      Logger.info('ClashVPN', `获取tunFd: ${tunFd}`)
       return tunFd;
     } catch (error) {
-      console.error("ClashVPN", `Clash启动失败 ${error.message} => ${error.stack}` )
+      Logger.error('ClashVPN', `Clash启动失败 ${error.message} => ${error.stack}`)
       try {
         this.vpnConnection?.destroy()
       } catch (e) {
-        console.warn("ClashVPN", `destroy VpnConnection failed: ${String(e)}`)
+        Logger.warn('ClashVPN', `destroy VpnConnection failed: ${String(e)}`)
       }
       this.vpnConnection = undefined
       return -1
@@ -410,11 +411,11 @@ export class SocketProxyService implements IClashManager {
       if (!json.error || json.error == "")
         resolve(json.result)
       else{
-        console.warn(`ParseMessage error: method=${json.result} error=${json.error}`)
+        Logger.warn('SocketProxy', `ParseMessage error: method=${json.result} error=${json.error}`)
         reject(json.error)
       }
     } catch (e) {
-      console.error("ParseMessage", e, messageBuffer)
+      Logger.error('SocketProxy', `ParseMessage 解析异常: ${(e as Error)?.message ?? String(e)}`)
       reject("JSON解码失败: " + String(e))
     }
   }
@@ -422,7 +423,7 @@ export class SocketProxyService implements IClashManager {
     method: number,
     params: (string| number | boolean) [] = []
   ): Promise<string| number | boolean | undefined>{
-    console.debug("sendMessageRequest " + method)
+    Logger.debug('SocketProxy', "sendMessageRequest " + method)
 
     return new Promise(async (resolve, reject)=>{
       const client: socket.LocalSocket = socket.constructLocalSocketInstance();
@@ -561,7 +562,7 @@ export class SocketProxyService implements IClashManager {
         // 最后一段可能是被拆开的半包，留在 buffer 里拼下一帧
         buffer = list.pop() ?? ''
         if (buffer.length > 1024 * 1024) {
-          console.error("callbackRequest frame buffer overflow, reset")
+          Logger.error('SocketProxy', "callbackRequest frame buffer overflow, reset")
           buffer = ''
         }
         for (let index = 0; index < list.length; index++) {
@@ -572,7 +573,7 @@ export class SocketProxyService implements IClashManager {
               callBack(json.result as string)
             }
           }catch (e) {
-            console.error("log error", (e as Error)?.message ?? String(e), element)
+            Logger.warn('SocketProxy', `callbackRequest 帧解析失败: ${(e as Error)?.message ?? String(e)}`)
           }
         }
       })
@@ -597,7 +598,7 @@ export class SocketProxyService implements IClashManager {
           closeLocalSocket(tcp)
         })
       }).catch((e: Error)=>{
-        console.warn("socketProxy error", e.message)
+        Logger.warn('SocketProxy', "socketProxy error", e.message)
         this.consecutiveConnectFailures++
         if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
           this.active = false
@@ -668,7 +669,7 @@ async function tryConnect(
         const errMsg = (e as Error).message;
         if (errMsg === 'Connection refused') {
           if (attempt < retries) {
-            console.warn(`tryConnect 第 ${attempt} 次连接被拒，${delayMs}ms 后重试 (path=${socketPath})`);
+            Logger.warn('SocketProxy', `tryConnect 第 ${attempt} 次连接被拒，${delayMs}ms 后重试 (path=${socketPath})`);
             await new Promise<void>((r: Function) => { setTimeout(r, delayMs); });
             continue
           }

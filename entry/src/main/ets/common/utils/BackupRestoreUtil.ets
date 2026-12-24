@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { ClashConfig, Profile } from "proxy_core";
 import { Xb_FileUtils, Xb_GetResourceString, Xb_PreferenceUtil, Xb_ToastUtil } from "../../xbcompat/Index";
 import { AppConfig, UIConfig } from "../../entryability/AppState";
@@ -37,11 +38,11 @@ class BackupRestoreUtil {
         configList: configList
       }
       const file_path = await Xb_FileUtils.exportDataByFile<BackupConfig>('ClashBoxConfig', backupConfig, BackupRestoreUtil.context, false)
-      console.log(`ClashBoxConfig.backup 配置文件导出成功 备份文件的缓存路径为：${file_path}`)
+      Logger.info('BackupRestoreUtil', `ClashBoxConfig.backup 配置文件导出成功 备份文件的缓存路径为：${file_path}`)
       return file_path
     } catch (err) {
       Xb_ToastUtil.showToast({ message: $r('app.string.export_failed') })
-      console.error(`ClashBoxConfig.backup 配置文件导出失败 code: ${err.code} message: ${err.message}`)
+      Logger.error('BackupRestoreUtil', `ClashBoxConfig.backup 配置文件导出失败 code: ${err.code} message: ${err.message}`)
       return ''
     }
   }
@@ -55,19 +56,19 @@ class BackupRestoreUtil {
             AppStorage.set("appConfig", config.appConfig)
             const type = getJsonArrayType(config.uiConfig.isShowHomeCard)
             if (type === 'boolean') {
-              console.log(`检查到旧版本数据，开始兼容`)
+              Logger.info('BackupRestoreUtil', `检查到旧版本数据，开始兼容`)
               const str = config.uiConfig.isShowHomeCard
               // 转化字符串
               config.uiConfig.isShowHomeCard = filterStringsByBooleans(str, 'string') as string
-              console.log(`旧版本数据转化为：${config.uiConfig.isShowHomeCard}`)
+              Logger.info('BackupRestoreUtil', `旧版本数据转化为：${config.uiConfig.isShowHomeCard}`)
             }
             AppStorage.set("uiConfig",  config.uiConfig)
             AppStorage.set("clashConfig", config.clashConfig)
-            console.info(`ClashBoxConfig.restore 配置列表：${JSON.stringify(config.configList)}`)
+            Logger.info('BackupRestoreUtil', `ClashBoxConfig.restore 配置列表读取完成，共 ${config.configList?.length ?? 0} 项`)
             try {
               await ClashViewModel.addOrUpdateProfiles(config.configList)
             } catch (err) {
-              console.error(`ClashBox Restore ClashViewModel 配置恢复失败, name: ${err.name}, message: ${err.message}`)
+              Logger.error('BackupRestoreUtil', `ClashBox Restore ClashViewModel 配置恢复失败, name: ${err.name}, message: ${err.message}`)
             }
             Xb_PreferenceUtil.put('config_sort', config.configSort).then(() => {
               Xb_ToastUtil.showToast({ message: $r('app.string.import_success') })
@@ -76,15 +77,15 @@ class BackupRestoreUtil {
                 Xb_ToastUtil.restartApp()
               }, 2000)
             }).catch((err: Error) => {
-              console.error(`ClashBox Restore Xb_PreferenceUtil.put 配置列表排序恢复失败, name: ${err.name}, message: ${err.message}`)
+              Logger.error('BackupRestoreUtil', `ClashBox Restore Xb_PreferenceUtil.put 配置列表排序恢复失败, name: ${err.name}, message: ${err.message}`)
             })
           } else {
-            console.error(`ClashBoxConfig.restore 配置解析失败`)
+            Logger.error('BackupRestoreUtil', `ClashBoxConfig.restore 配置解析失败`)
             Xb_ToastUtil.showToast({ message: Xb_GetResourceString($r('app.string.import_failed'), this) + '配置解析失败' })
           }
         } else {
           Xb_ToastUtil.showToast({ message: Xb_GetResourceString($r('app.string.import_failed'), BackupRestoreUtil.context) + '文件uri不存在' })
-          console.error(`ClashBoxConfig.restore 文件uri不存在`)
+          Logger.error('BackupRestoreUtil', `ClashBoxConfig.restore 文件uri不存在`)
         }
       })
     } else {
@@ -92,15 +93,15 @@ class BackupRestoreUtil {
       AppStorage.set("appConfig", config.appConfig)
       const type = getJsonArrayType(config.uiConfig.isShowHomeCard)
       if (type === 'boolean') {
-        console.log(`检查到旧版本数据，开始兼容`)
+        Logger.info('BackupRestoreUtil', `检查到旧版本数据，开始兼容`)
         const str = config.uiConfig.isShowHomeCard
         // 转化字符串
         config.uiConfig.isShowHomeCard = filterStringsByBooleans(str, 'string') as string
-        console.log(`旧版本数据转化为：${config.uiConfig.isShowHomeCard}`)
+        Logger.info('BackupRestoreUtil', `旧版本数据转化为：${config.uiConfig.isShowHomeCard}`)
       }
       AppStorage.set("uiConfig",  config.uiConfig)
       AppStorage.set("clashConfig", config.clashConfig)
-      console.info(`ClashBoxConfig.restore 配置列表：${JSON.stringify(config.configList)}`)
+      Logger.info('BackupRestoreUtil', `ClashBoxConfig.restore 配置列表读取完成，共 ${config.configList?.length ?? 0} 项`)
       ClashViewModel.addOrUpdateProfiles(config.configList).then(() => {
         Xb_ToastUtil.showToast({ message: $r('app.string.import_success') })
         // 重启应用
@@ -109,7 +110,7 @@ class BackupRestoreUtil {
         }, 2000)
       })
         .catch((err: Error) => {
-          console.error(`ClashBox Restore 配置恢复失败 ${err.name} ${err.message}`)
+          Logger.error('BackupRestoreUtil', `ClashBox Restore 配置恢复失败 ${err.name} ${err.message}`)
         })
     }
   }

@@ -131,7 +131,7 @@ export class Xb_FileUtils {
     try {
       await context.startAbility(want)
     } catch (error) {
-      console.error(`文件打开失败：${JSON.stringify(error)}`)
+      console.error(`文件打开失败：${String((error as Error)?.message || String(error))}`)
     }
   }
 
@@ -196,14 +196,14 @@ export class Xb_FileUtils {
           return null;
         }
       } catch (err) {
-        console.error('Xb_FileUtils.importFile 解析File operation failed:', JSON.stringify(err));
+        console.error('Xb_FileUtils.importFile 解析File operation failed:', String((err as Error)?.message || String(err)));
         return null
       } finally {
         // 关闭文件
         fs.closeSync(file);
       }
     } catch (error) {
-      console.error('Xb_FileUtils.importFile openSync operation failed:', JSON.stringify(error));
+      console.error('Xb_FileUtils.importFile openSync operation failed:', String((error as Error)?.message || String(error)));
       return null
     }
   }

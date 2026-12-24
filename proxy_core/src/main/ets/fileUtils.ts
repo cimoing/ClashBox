@@ -1,9 +1,10 @@
+import { Logger } from './utils/Logger'
 
 import  fs from  "@ohos.file.fs"
 import { fileUri } from "@kit.CoreFileKit";
 
 function logFileError(action: string, path: string, error: Error): void {
-  console.warn(`[FileUtils] ${action} failed path=${path} err=${error.name}: ${error.message}`)
+  Logger.warn('FileUtils', `[FileUtils] ${action} failed path=${path} err=${error.name}: ${error.message}`)
 }
 
 export async function readFileUri(uri: string, tempPath: string): Promise<Uint8Array | null> {

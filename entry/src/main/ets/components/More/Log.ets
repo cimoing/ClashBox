@@ -1,3 +1,4 @@
+import { Logger } from 'proxy_core'
 import { SymbolGlyphModifier } from "@kit.ArkUI"
 import { MoreTop } from "./MoreTopBuilder"
 import { Nothing, skipRowList, icon_primary } from "../Common/Common"
@@ -405,9 +406,9 @@ export struct LogDetails {
       try {
         const param: LogData = ctx?.pathInfo?.param as LogData
         this.theLogSkipItem = param
-        console.log('ClashBox#LogDetail#onReady 版本详情页接收的params：', JSON.stringify(this.theLogSkipItem))
+        Logger.debug('LogDetail', '日志详情页参数加载')
       } catch (e) {
-        console.log(`ClashBox#LogDetail#onReady Navigate onReady catch exception: ${JSON.stringify(e)}`)
+        Logger.info('Log', `ClashBox#LogDetail#onReady Navigate onReady catch exception: ${String((e as Error)?.message || String(e))}`)
       }
     })
   }
