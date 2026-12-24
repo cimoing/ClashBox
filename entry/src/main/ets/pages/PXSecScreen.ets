@@ -46,6 +46,8 @@ export struct PXSecScreen{
   @Consume isPXSecScreen: boolean
   // 代理启动按钮状态
   @Consume proxyEnabled: boolean
+  /** 代理启停中 loading 状态 */
+  @StorageProp('vpnSwitching') isVpnSwitching: boolean = false
   // 代理启动持续的时间
   @Consume proxyTime:number
 
@@ -188,10 +190,17 @@ export struct PXSecScreen{
               // 悬浮按钮 START
               Column(){
                 Stack(){
-                  SymbolGlyph(this.proxyEnabled ? $r('sys.symbol.pause') : $r('sys.symbol.play_fill'))
-                    .fontColor([Color.White])
-                    .align(Alignment.Center)
-                    .fontSize(20)
+                  if (this.isVpnSwitching) {
+                    LoadingProgress()
+                      .width(22)
+                      .height(22)
+                      .color(Color.White)
+                  } else {
+                    SymbolGlyph(this.proxyEnabled ? $r('sys.symbol.pause') : $r('sys.symbol.play_fill'))
+                      .fontColor([Color.White])
+                      .align(Alignment.Center)
+                      .fontSize(20)
+                  }
                 }
                 .backgroundColor(this.icon_emphasize)
                 .shadow({
@@ -206,7 +215,7 @@ export struct PXSecScreen{
                 .clip(true)
                 .clickEffect(customAnimationUtil.isClickEffect(this.uiConfig))
                 .onClick(async (event: ClickEvent) => {
-                  if (this.isSwitching) {
+                  if (this.isSwitching || this.isVpnSwitching) {
                     return
                   }
                   this.isSwitching = true

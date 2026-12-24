@@ -73,6 +73,8 @@ struct Home {
   @Consume isPXSecScreen: boolean
   // 代理启动按钮状态
   @Consume proxyEnabled: boolean
+  /** 代理启停中 loading 状态 */
+  @StorageProp('vpnSwitching') isVpnSwitching: boolean = false
   @Consume isHomePage: boolean
   @Consume isRolling: boolean
 
@@ -289,6 +291,7 @@ struct Home {
             Icon1: $r('sys.symbol.pause'),
             Icon2: $r('sys.symbol.play_fill'),
             Switch: this.proxyEnabled,
+            loading: this.isVpnSwitching,
             SubText: this.proxyStartingDuration
           })
             .onClick(async () => {
@@ -454,6 +457,9 @@ struct Home {
     })
     // 注册代理启动事件
     EventHub.on(EventKey.ChangeProxy, () => {
+      if (AppStorage.get<boolean>('vpnSwitching')) {
+        return
+      }
       this.switchProxyMode()
     })
     // 只有当PC首次启动时重置主页布局
@@ -486,7 +492,7 @@ struct Home {
 
   /** @description 切换代理状态 */
   async switchProxyMode() {
-    if (this.isSwitching) {
+    if (this.isSwitching || AppStorage.get<boolean>('vpnSwitching')) {
       return
     }
     this.isSwitching = true

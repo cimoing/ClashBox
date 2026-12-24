@@ -14,6 +14,8 @@ export struct RoundButton {
   @Prop buttonSize?: Length = undefined
   @Prop needMargin: boolean = true
   @Prop Switch: boolean = false
+  /** 是否显示加载转圈（仅电源启停按钮传入，测速/新增按钮不传） */
+  @Prop loading: boolean = false
   @Prop SubText: string = ''
   @Prop Icon1: Resource
   @Prop Icon2: Resource
@@ -21,13 +23,20 @@ export struct RoundButton {
   build() {
     Column() {
       Row() {
-        if (this.uiConfig.tabStyle == 'custom' || !this.apiVersionEnable) {
+        if (this.loading || this.uiConfig.tabStyle == 'custom' || !this.apiVersionEnable) {
           Stack({ alignContent: Alignment.Center }) {
-            SymbolGlyph(this.Switch ? this.Icon1 : this.Icon2)
-              .fontSize(24)
-              .fontColor([Color.White])
-              .align(Alignment.Center)
-              .effectStrategy(customAnimationUtil.isIconEffect(this.uiConfig))
+            if (this.loading) {
+              LoadingProgress()
+                .width(24)
+                .height(24)
+                .color(Color.White)
+            } else {
+              SymbolGlyph(this.Switch ? this.Icon1 : this.Icon2)
+                .fontSize(24)
+                .fontColor([Color.White])
+                .align(Alignment.Center)
+                .effectStrategy(customAnimationUtil.isIconEffect(this.uiConfig))
+            }
           }
           .width(this.Switch ? 26 : $r('app.integer.vp_proxy_not_start_button_height'))
           .height(this.Switch ? 36 : $r('app.integer.vp_proxy_not_start_button_height'))
@@ -35,7 +44,7 @@ export struct RoundButton {
         // 计时器文本
         Text(this.SubText)
           .fontSize(20) // 使用透明度控制是否显示计时器，是因为用 `visibility` 来控制的话，不显示的时间长了之后，再次显示时候会延迟一秒，体验不好
-          .fontColor(this.Switch ? Color.White : Color.Transparent)
+          .fontColor(this.Switch && !this.loading ? Color.White : Color.Transparent)
           .fontWeight(FontWeight.Bold)
       }.width('100%')
       .justifyContent(FlexAlign.Center)

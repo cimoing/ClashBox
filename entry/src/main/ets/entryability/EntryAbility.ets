@@ -574,6 +574,8 @@ export default class EntryAbility extends UIAbility {
   /** @description 卡片Clash核心触发事件 */
   private async CardClashCoreEvent(proxyActionType: ProxyActionType): Promise<void> {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'CardClashCoreEvent');
+    // 覆盖卡片触发的完整流程（含核心初始化、切节点等前置准备），让应用内按钮同步显示 loading
+    ClashViewModel.beginVpnSwitch()
     try {
       if (proxyActionType === ProxyActionType.STOP) {
         // 停止路径无需先确保核心初始化完成，直接走 ViewModel/扩展串行停止队列
@@ -616,6 +618,7 @@ export default class EntryAbility extends UIAbility {
         cardManager.pushCartProxyMode(false, '启动失败，请重试')
       }
     } finally {
+      ClashViewModel.endVpnSwitch()
       // 无论成功、失败还是提前 return，都保证下发一次带 loading:false 的真实状态，卡片绝不残留转圈
       cardManager.pushCartProxyMode(ClashViewModel.vpnStarted)
     }

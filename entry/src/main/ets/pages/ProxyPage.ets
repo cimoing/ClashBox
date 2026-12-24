@@ -83,6 +83,8 @@ struct ProxyPage {
   @Consume isPXSecScreen: boolean
   // 代理启动按钮状态
   @Consume proxyEnabled: boolean
+  /** 代理启停中 loading 状态 */
+  @StorageProp('vpnSwitching') isVpnSwitching: boolean = false
   // 是否滚动
   @Consume isRolling: boolean
 
@@ -428,6 +430,7 @@ struct ProxyPage {
       Icon1: $r('sys.symbol.pause'),
       Icon2: $r('sys.symbol.play_fill'),
       Switch: this.proxyEnabled,
+      loading: this.isVpnSwitching,
       SubText: this.proxyStartingDuration
     })
       .onClick(async () => {

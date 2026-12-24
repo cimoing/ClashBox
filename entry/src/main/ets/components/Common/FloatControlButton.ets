@@ -17,6 +17,8 @@ export struct FloatControlButton {
   isLeft: boolean = false
   /** @description 代理启动状态 */
   @Consume proxyEnabled: boolean
+  /** @description 代理启停中 loading 状态 */
+  @StorageProp('vpnSwitching') isVpnSwitching: boolean = false
   /** @description 主题强调色 */
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
   /** @description UI 配置 */
@@ -26,9 +28,16 @@ export struct FloatControlButton {
 
   build() {
     Row() {
-      SymbolGlyph(this.proxyEnabled ? $r('sys.symbol.pause') : $r('sys.symbol.play_fill'))
-        .fontSize(27)
-        .fontColor([this.proxyEnabled ? Color.White : icon_tertiary])
+      if (this.isVpnSwitching) {
+        LoadingProgress()
+          .width(28)
+          .height(28)
+          .color(this.proxyEnabled ? Color.White : this.icon_emphasize)
+      } else {
+        SymbolGlyph(this.proxyEnabled ? $r('sys.symbol.pause') : $r('sys.symbol.play_fill'))
+          .fontSize(27)
+          .fontColor([this.proxyEnabled ? Color.White : icon_tertiary])
+      }
     }
     .functionButtonStyle(this.proxyEnabled && this.widthBp <= 2, this.icon_emphasize)
     .animation({ duration: this.uiConfig.animationSpeed, curve: Curve.Linear })
@@ -43,6 +52,9 @@ export struct FloatControlButton {
     )
     .flexShrink(0)
     .onClick(() => {
+      if (this.isVpnSwitching) {
+        return
+      }
       // 触发代理启动事件
       EventHub.sendEvent(EventKey.ChangeProxy)
     })

@@ -963,6 +963,19 @@ export class ClashViewModel {
     return this.restartVpnInFlight || this.recoverVpnInFlight
   }
 
+  /** 全局启停 loading 深度计数：防止 start/stop 交接或并发恢复操作导致转圈闪烁或提前消失 */
+  private vpnSwitchDepth: number = 0
+
+  beginVpnSwitch(): void {
+    this.vpnSwitchDepth += 1
+    AppStorage.setOrCreate<boolean>('vpnSwitching', true)
+  }
+
+  endVpnSwitch(): void {
+    this.vpnSwitchDepth = Math.max(0, this.vpnSwitchDepth - 1)
+    AppStorage.setOrCreate<boolean>('vpnSwitching', this.vpnSwitchDepth > 0)
+  }
+
   async ReStartVpn(force: boolean = false){
     if (!this.vpnStarted) {
       return
@@ -987,6 +1000,7 @@ export class ClashViewModel {
     }
     this.restartVpnInFlight = true
     this.lastRestartVpnAt = now
+    this.beginVpnSwitch()
     try {
       // 先等套接字并加载配置，再拉 TUN。配置未就绪时 StartTUN 会读空指针崩溃。
       const loaded = await this.ensureConfigLoaded('ReStartVpn')
@@ -1022,6 +1036,7 @@ export class ClashViewModel {
       this.socketProxy.active = true
     } finally {
       this.restartVpnInFlight = false
+      this.endVpnSwitch()
     }
   }
   vpnStarted = false
@@ -1173,21 +1188,29 @@ export class ClashViewModel {
 
   // 启动前要加载配置；并发调用合并为同一次启动，避免 UI 与卡片同时拉起两条 TUN
   async StartVpn(): Promise<boolean>{
-    // 若有停止流程正在收尾，先等其结束再启动，避免 stopClash 与 startClash 交错
-    if (this.stopVpnInFlight) {
-      await this.stopVpnInFlight.catch(() => false)
-    }
     if (this.startVpnInFlight) {
       return await this.startVpnInFlight
     }
-    const task = this.doStartVpn()
-    this.startVpnInFlight = task
+    this.beginVpnSwitch()
     try {
-      return await task
-    } finally {
-      if (this.startVpnInFlight === task) {
-        this.startVpnInFlight = undefined
+      // 若有停止流程正在收尾，先等其结束再启动，避免 stopClash 与 startClash 交错
+      if (this.stopVpnInFlight) {
+        await this.stopVpnInFlight.catch(() => false)
       }
+      if (this.startVpnInFlight) {
+        return await this.startVpnInFlight
+      }
+      const task = this.doStartVpn()
+      this.startVpnInFlight = task
+      try {
+        return await task
+      } finally {
+        if (this.startVpnInFlight === task) {
+          this.startVpnInFlight = undefined
+        }
+      }
+    } finally {
+      this.endVpnSwitch()
     }
   }
 
@@ -1321,14 +1344,19 @@ export class ClashViewModel {
     if (this.stopVpnInFlight) {
       return await this.stopVpnInFlight
     }
-    const task = this.doStopVpn()
-    this.stopVpnInFlight = task
+    this.beginVpnSwitch()
     try {
-      return await task
-    } finally {
-      if (this.stopVpnInFlight === task) {
-        this.stopVpnInFlight = undefined
+      const task = this.doStopVpn()
+      this.stopVpnInFlight = task
+      try {
+        return await task
+      } finally {
+        if (this.stopVpnInFlight === task) {
+          this.stopVpnInFlight = undefined
+        }
       }
+    } finally {
+      this.endVpnSwitch()
     }
   }
 
