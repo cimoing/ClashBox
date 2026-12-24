@@ -8,6 +8,7 @@ import { getGreeting } from '../common/utils/GreetingUtil'
 import { hilog } from '@kit.PerformanceAnalysisKit'
 import {
   BIND_SHEET_CONTAINER_HEIGHT,
+  BIND_SHEET_RADIUS,
   TAB_CONTENT_TITLE_HEIGHT,
   showHomeCard,
   showHomeCardPC,
@@ -314,6 +315,7 @@ struct Home {
       .bindSheet($$this.showHomeSheet, this.HomeSheet(), {
         detents: [BIND_SHEET_CONTAINER_HEIGHT, SheetSize.LARGE],
         preferType: SheetType.CENTER,
+        radius: BIND_SHEET_RADIUS,
         scrollSizeMode: ScrollSizeMode.CONTINUOUS,
         backgroundColor: $r('app.color.background'),
         dragBar: false,

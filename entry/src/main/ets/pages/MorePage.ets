@@ -4,7 +4,7 @@
  *
  */
 import { BreakpointState } from '../common/breakpoint/breakpointsystem'
-import { BIND_SHEET_CONTAINER_HEIGHT,
+import { BIND_SHEET_CONTAINER_HEIGHT, BIND_SHEET_RADIUS,
   ConfigItemData,
   CONTENT_END_OFFSET_150, ListMoreData, moreData,
   TAB_CONTENT_TITLE_FONT_SIZE,
@@ -150,6 +150,7 @@ struct MorePage {
             keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
             scrollSizeMode: ScrollSizeMode.CONTINUOUS,
             preferType: SheetType.CENTER,
+            radius: BIND_SHEET_RADIUS,
             onWillDismiss: () => {
               this.isShowSettings = false
               this.isEnableIndexForegroundBlur = false

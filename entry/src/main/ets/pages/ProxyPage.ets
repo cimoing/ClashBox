@@ -1,6 +1,7 @@
 import {
   TAB_CONTENT_TITLE_HEIGHT,
   BIND_SHEET_CONTAINER_HEIGHT,
+  BIND_SHEET_RADIUS,
   TAB_CONTENT_TITLE_FONT_SIZE,
   BORDER_RADIUS_20,
   CONTENT_END_OFFSET_150,
@@ -363,6 +364,7 @@ struct ProxyPage {
       dragBar: false,
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       preferType: SheetType.CENTER,
+      radius: BIND_SHEET_RADIUS,
       onWillDismiss: () => {
         this.isShowProxyBindSheet = false
         this.isEnableIndexForegroundBlur = false

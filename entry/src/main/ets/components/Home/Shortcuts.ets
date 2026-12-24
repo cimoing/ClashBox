@@ -1,5 +1,6 @@
 import { BreakpointState } from '../../common/breakpoint/breakpointsystem'
 import { BIND_SHEET_CONTAINER_HEIGHT,
+  BIND_SHEET_RADIUS,
   BORDER_RADIUS_20,
   FONT_SIZE_14,
   FONT_SIZE_16,
@@ -99,6 +100,7 @@ struct Shortcuts {
     .bindSheet($$this.isShowShortcutsEdit, this.ShortcutsEdit(), {
       detents: [BIND_SHEET_CONTAINER_HEIGHT, SheetSize.LARGE,],
       preferType: SheetType.CENTER,
+      radius: BIND_SHEET_RADIUS,
       backgroundColor: $r('app.color.background'),
       showClose: true,
       dragBar: false,

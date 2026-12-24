@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI'
 import { Logger } from 'proxy_core'
 import { ClashConfig, Dns, DnsEnhancedMode, LogLevel, RouteMode,
   Sniff,
@@ -19,6 +20,8 @@ export const DEFAULT_TIMEOUT: number = 60 * 1000
 export const BORDER_RADIUS_20: number = 20
 // bindSheet 初始默认高度
 export const BIND_SHEET_CONTAINER_HEIGHT: number = 684
+// 系统解析 bindSheet 时，未传 radius 会按错误类型打 AceSheet 日志。显式给出默认圆角。
+export const BIND_SHEET_RADIUS: LengthMetrics = LengthMetrics.vp(32)
 // bindSheet Title 整体高度
 export const BIND_SHEET_TITLE_CONTAINER_HEIGHT: number = 56
 // bindSheet 在不使用默认的dragBar时，填充dragBar区域所占位的高度

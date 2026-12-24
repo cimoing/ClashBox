@@ -1,6 +1,7 @@
 import { BreakpointState } from "../../common/breakpoint/breakpointsystem"
 import {
   BIND_SHEET_CONTAINER_HEIGHT,
+  BIND_SHEET_RADIUS,
   BIND_SHEET_DRAG_BAR_HEIGHT, BIND_SHEET_TITLE_CONTAINER_HEIGHT,
   BORDER_RADIUS_20,
   TAB_CONTENT_TITLE_HEIGHT } from "../../common/entity/Constants"
@@ -212,6 +213,7 @@ struct Diversion {
                 scrollSizeMode: ScrollSizeMode.CONTINUOUS,
                 //keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
                 preferType: SheetType.CENTER,
+                radius: BIND_SHEET_RADIUS,
                 onWillDismiss: () => {
                   this.isShowPolicy = false
                   this.isEnableIndexForegroundBlur = false

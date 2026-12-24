@@ -6,6 +6,7 @@ import {
   LIST_SPACE,
   BORDER_RADIUS_20,
   BIND_SHEET_CONTAINER_HEIGHT,
+  BIND_SHEET_RADIUS,
   LIST_ITEM_PADDING,
   CONTENT_END_OFFSET_150,
   NewConfigData,
@@ -360,6 +361,7 @@ struct ConfigurationPage {
       showClose: this.isShowQRCode ? false : true,
       dragBar: false,
       preferType: SheetType.CENTER,
+      radius: BIND_SHEET_RADIUS,
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       // width: ('100%'),
       /**
