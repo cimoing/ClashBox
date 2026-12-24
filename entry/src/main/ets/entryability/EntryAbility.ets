@@ -226,14 +226,8 @@ export default class EntryAbility extends UIAbility {
       // 初始化应用配置
       await AppState.init()
 
-      // 推荐在 DEBUG 模式下使用 - 动态加载
+      // DEBUG 模式下保持屏幕常亮，避免调试时服务被挂起
       if (BuildProfile.DEBUG) {
-        import('@cxy/sandboxfinder').then(async (ns: ESObject) => {
-          // 默认绑定到端口 7777
-          ns.SandboxFinder.run(1145)
-        });
-
-        // 避免服务挂起，设置不息屏
         windowStage.getMainWindowSync().setWindowKeepScreenOn(true)
       }
 
