@@ -11,6 +11,7 @@ import {
 } from '../../Common/Common'
 import { NeedClearMoreStack, PageMargin } from '../../../common/breakpoint/BreakPoint'
 import {
+  BIND_SHEET_RADIUS,
   BundleInfo,
   TAB_CONTENT_TITLE_HEIGHT
 } from '../../../common/entity/Constants'
@@ -380,6 +381,7 @@ export struct AccessControl {
       keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       preferType: SheetType.CENTER,
+      radius: BIND_SHEET_RADIUS,
       onWillDismiss: () => {
         this.isShowSheet = false
         this.isEnableIndexForegroundBlur = false

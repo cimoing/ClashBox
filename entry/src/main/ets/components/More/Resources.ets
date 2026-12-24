@@ -1,5 +1,5 @@
 
-import { BORDER_RADIUS_20, CONTENT_END_OFFSET_150,
+import { BIND_SHEET_RADIUS, BORDER_RADIUS_20, CONTENT_END_OFFSET_150,
   TAB_CONTENT_TITLE_HEIGHT } from "../../common/entity/Constants"
 import { Nothing, theCustomDialog } from "../Common/Common"
 import { MoreTop } from "./MoreTopBuilder"
@@ -441,6 +441,7 @@ struct Resources {
           dragBar: false,
           backgroundColor: $r('app.color.background'),
           preferType: SheetType.CENTER,
+          radius: BIND_SHEET_RADIUS,
           onWillDismiss: () => {
             this.isShowGroupSort = false
             this.isEnableIndexForegroundBlur = false

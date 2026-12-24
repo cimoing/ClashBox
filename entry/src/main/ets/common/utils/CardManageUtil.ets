@@ -123,6 +123,15 @@ class CardManager {
     this.loadingActive = false
   }
 
+  /**
+   * createFormBindingData 不会带上 proxies。updateForm 读取到 null 时，
+   * 系统会打印 “null jsValue not array”。这里固定传空数组，表示不订阅代理刷新。
+   */
+  private withEmptyProxies(data: formBindingData.FormBindingData): formBindingData.FormBindingData {
+    data.proxies = []
+    return data
+  }
+
   /** @description 推送代理状态到所有卡片，并持久化供冷启动恢复 */
   pushCartProxyMode(proxyEnabled: boolean, tips: string = '') {
     // 所有状态推送均会下发 loading:false，同步清理 loading 兜底定时器
@@ -133,12 +142,12 @@ class CardManager {
     const clashConfig = AppStorage.get<ClashConfig>('clashConfig') ?? this.getClashConfig()
     const mode = clashConfig?.mode ?? 'RULE'
     // 创建推送数据
-    const data = formBindingData.createFormBindingData({
-      proxyEnabled,
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      proxyEnabled: proxyEnabled,
       loading: false,
-      tips,
-      mode,
-    })
+      tips: tips,
+      mode: mode,
+    }))
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
       formProvider.updateForm(formId, data)
@@ -147,9 +156,9 @@ class CardManager {
 
   /** @description 推送分流模式变化到所有卡片 */
   pushCartProxyModeChange(mode: string) {
-    const data = formBindingData.createFormBindingData({
-      mode,
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      mode: mode,
+    }))
     this.getCardIdList().forEach(formId => {
       formProvider.updateForm(formId, data)
     })
@@ -168,9 +177,9 @@ class CardManager {
       }, this.loadingTimeoutMs)
     }
     // 创建推送数据
-    const data = formBindingData.createFormBindingData({
-      loading,
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      loading: loading,
+    }))
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
       formProvider.updateForm(formId, data)
@@ -180,9 +189,9 @@ class CardManager {
   /** @description 推送IP地址到所有卡片 */
   pushCartProxyIpInfo(remoteIp: IpInfo) {
     // 创建推送数据
-    const data = formBindingData.createFormBindingData({
-      remoteIp
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      remoteIp: remoteIp
+    }))
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
       formProvider.updateForm(formId, data)
@@ -191,9 +200,9 @@ class CardManager {
 
   /** @description 推送当前节点名称到所有卡片 */
   pushCartCurrentProxyName(currentProxyName: string) {
-    const data = formBindingData.createFormBindingData({
-      currentProxyName
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      currentProxyName: currentProxyName
+    }))
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
       formProvider.updateForm(formId, data)
@@ -202,9 +211,9 @@ class CardManager {
 
   /** @description 推送VPN服务运行时间到所有卡片 */
   pushCartVpnServiceTime(proxyStartingDuration: string) {
-    const data = formBindingData.createFormBindingData({
-      proxyStartingDuration
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      proxyStartingDuration: proxyStartingDuration
+    }))
 
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
@@ -214,9 +223,9 @@ class CardManager {
 
   /** @description 推送主题色到所有卡片 */
   pushCartThemeColor(themeColor: ResourceColor) {
-    const data = formBindingData.createFormBindingData({
-      themeColor
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      themeColor: themeColor
+    }))
 
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
@@ -226,9 +235,9 @@ class CardManager {
 
   /** @description 推送延迟 */
   pushCartDelay(delay: number) {
-    const data = formBindingData.createFormBindingData({
-      delay
-    })
+    const data = this.withEmptyProxies(formBindingData.createFormBindingData({
+      delay: delay
+    }))
     this.getCardIdList().forEach(formId => {
       // 推送到卡片
       formProvider.updateForm(formId, data)

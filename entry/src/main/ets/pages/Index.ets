@@ -12,6 +12,7 @@ import {
   moreData,
   AboutListItemProp,
   BIND_SHEET_CONTAINER_HEIGHT,
+  BIND_SHEET_RADIUS,
   DefaultUpdateInfo,
   TheExperimentData,
   TAB_CONTENT_TITLE_HEIGHT,
@@ -357,6 +358,7 @@ struct Index {
       keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       preferType: SheetType.CENTER,
+      radius: BIND_SHEET_RADIUS,
       onWillDismiss: ((DismissSheetAction: DismissSheetAction) => {
         hilog.debug(0xFF00, "WelcomeTestTag", "弹窗关闭原因：%{public}d", DismissSheetAction.reason)
 

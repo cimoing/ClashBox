@@ -12,11 +12,14 @@ export default class EntryFormAbility extends FormExtensionAbility {
     cardManager.init(this.context)
     // 首次渲染就恢复最后确认的开关状态和持久化的分流模式。
     const clashConfig = AppStorage.get<ClashConfig>('clashConfig') ?? cardManager.getClashConfig()
-    return formBindingData.createFormBindingData({
-      formId,
+    const data = formBindingData.createFormBindingData({
+      formId: formId,
       proxyEnabled: cardManager.getProxyEnabled(),
       mode: clashConfig?.mode ?? 'RULE'
     });
+    // 与卡片刷新一致：proxies 必须是数组，否则系统会打印 null jsValue not array。
+    data.proxies = []
+    return data;
   }
 
   onCastToNormalForm(formId: string) {
