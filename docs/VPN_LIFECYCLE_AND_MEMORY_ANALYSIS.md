@@ -82,23 +82,23 @@
 
 ---
 
-### 1.3 P1：状态不一致与恢复竞态
+### 1.3 P1：状态不一致与恢复竞态（本次 #6–#10 全部处理）
 
-| # | 状态 | 位置（当前行号） | 问题与后果（已按当前代码核实更新） |
+| # | 状态 | 位置（当前行号） | 问题与本次修复结果 |
 |---|---|---|---|
-| 6 | **仍存在** | `Index.ets:172`<br>`ClashViewModel.ets:1056, 1143`<br>`MeowVpnService.ets:71`<br>`EntryAbility.ets:368` | **开关状态多处各自维护**：`Index.proxyEnabled`、`ClashViewModel.vpnStarted`、`cardManager` 持久化状态、`MeowVpnService.isStopped` 与系统 VpnConnection。`ClashViewModel.vpnStarted` 在启动前置 true、停止时立即置 false，均不代表真实隧道状态。`EntryAbility.onDestroy()`（`:368`）仍无条件 `cardManager.pushCartProxyMode(false)`，但 `:vpn` 隧道进程仍在独立运行。 |
-| 7 | **仍存在（看门狗定时器泄漏已修）** | `EntryAbility.ets:85-89, 354-364`<br>`ClashViewModel.ets`（init / `ensureCoreReady`） | **冷启动时序重叠**：`EntryAbility.onCreate` 先 `await ChangeCore(undefined, false)`，此时 `ClashViewModel.init()` 尚未执行，`onConnectionRefused` 等回调未注册。已改进处：`onDestroy` 已显式 `clearInterval(coreWatchdogTimer / cardDelayTimer)` 并复位为 -1（`:356-364`），不再叠加多路看门狗定时器。 |
-| 8 | **仍存在（部分收敛）** | `ClashViewModel.ets:948-982, 1066-1068`<br>`SocketProxyService.ets:481` | **恢复与重试路径叠加**：`ReStartVpn()` 有 `restartVpnInFlight` 互斥锁与 cooldown（`force=true` 时可跳过 cooldown），但仍不检查 `changeCoreInFlight` 与退避熔断。`StartVpn()` 中 `startClash()` RPC 返回 false 后仍**无间隔立即连调第二次**（`:1066-1068`），叠加底层 `tryConnect(..., 3, 500)` 的 3 次连接重试，易放大连接重试风暴。 |
-| 9 | **仍存在（部分已清理）** | `EntryAbility.ets:141-161, 354-371, 490`<br>`ClashViewModel.ets:1085-1088` | **EventHub / CommonEvent 监听重复注册与退订不全**。`commonEventManager.subscribe` 回调内每收到一次 `code === 0` 广播就追加一个 `EventHub.on(StopedClashEntry)`；`ClashViewModel.StartVpn()` 每次启动都执行 `EventHub.on(StopedClashEntry)`（`:1085`）；`LoadClashConfig` 在 `ClashCoreInit` 重复注册（`EntryAbility.ets:490`）。已改进处：`onDestroy` 清理了周期定时器并调用 `unRegisterCardEvent()`；但仍未调用 `commonEventManager.unsubscribe(this.subscriber)`，上述动态 `EventHub.on` 也未对称 `off`，闭包捕获 `this` 会阻碍实例回收并造成重复触发。 |
-| 10 | **已收敛（残留低危）** | `SocketProxyService.ets:33, 55-60`<br>`MeowVpnService.ets:202-230` | **切网双通道重复清理已基本消除**。UI 侧 `SocketProxyService.onNetworkChanged` 已改为**只设置 5s 看门狗宽限期（`networkChangeGraceUntil`）并刷新邻居表**，不再重复下发 `clearConnections` / `setSystemDns`；关连接与刷 DNS 收敛到 `:vpn` 进程 `MeowVpnService.onNetworkChanged()` 经 NAPI 直接执行（`closeConnections()` + `updateDns()`）。低危残留：两侧仍各自运行 `NetworkChangeMonitor(800)`，`ignoreStartupNetworkChange` 只吞一次启动 `netAvailable`，开机连发多次时第二次仍会清一次刚建的连接。 |
+| 6 | **已修复（本次）** | `EntryAbility.ets:353-390`<br>`ClashVpnAbility.ets:23-33`<br>`ClashViewModel.ets:962-1025, 1085-1190` | **开关状态一致性收敛**。纠正旧描述：`vpnStarted` 在 P0 后已按 `startClash` 真实确认结果赋值（非启动前置 true），`StartVpn` 也已有 500ms 重试间隔与并发合并。本次进一步处理：① `EntryAbility.onDestroy()` **完全移除** `pushCartProxyMode` 覆写——UI Ability 销毁既不把仍在运行的 `:vpn` 隧道刷成 false，也不在系统随后连带停 VPN 前把持久化状态写成 true。② 在真正销毁隧道扩展的 `ClashVpnAbility.onDestroy()` 中同步 `cardManager.init` + `pushCartProxyMode(false)`（`putSync`/`flushSync` 立即落盘），保证进程退出后 `cardPreference` 不残留 `proxyEnabled=true`。③ `ReStartVpn` 补齐 `startClash` 结果对 `vpnStarted` 的真实赋值：失败置 false 并推卡片关闭、发 `StopedClash`；成功推卡片 true、重启单例计时器并发 `StartedClash`。`Index.proxyEnabled` 继续经 `StartedClash`/`StopedClash` 与 `onPageShow` 同源同步。 |
+| 7 | **已修复（本次）** | `EntryAbility.ets:83-104`<br>`ClashViewModel.ets:155-180` | **冷启动回调晚于首次 ChangeCore 已解决**：`ClashViewModel` 新增轻量幂等 `bindSocketContext(context, promptAction?)`（仅绑定 context、`socketProxy.init`（内部 `NetworkChangeMonitor.start` 本身幂等）与 `onConnectionRefused` 回调，不依赖数据库/GEO 初始化）；`EntryAbility.onCreate` 在 `await ChangeCore(undefined, false)` **之前**调用它，并将 `cardManager.init` 提前到 ChangeCore 之前。`ClashViewModel.init()` 内部也复用同一方法。`onDestroy` 继续清理 `coreWatchdogTimer` / `cardDelayTimer` 并复位为 -1。 |
+| 8 | **已修复（本次）** | `ClashViewModel.ets:172-190, 960-1025` | **恢复与重试路径闸门补齐**。① `ReStartVpn` 在进入 `restartVpnInFlight`/cooldown 检查前，新增拒绝与 `changeCoreInFlight`、`startVpnInFlight`、`stopVpnInFlight` 重叠；非 `force` 时同时受 `isAutoRecoveryPaused()`（退避/熔断）约束；`restoreCoreAfterRestart` 在 `ChangeCore` 完成后才调用 `ReStartVpn(true)`，不会自锁。② `recoverVpnAfterIpcRefuse` 入口增加 `startVpnInFlight \|\| stopVpnInFlight` 检查，手动启停进行中不触发 IPC 自愈重建。③ P0 已将 `StartVpn` 失败重试改为间隔 500ms 且合并并发调用，不再无间隔连击。 |
+| 9 | **已修复（本次）** | `EntryAbility.ets:93-100, 139-181, 353-381`<br>`ClashViewModel.ets:1160-1180` | **EventHub / CommonEvent 固定注册与对称退订、计时器去重**。① `StopedClashEntry` 与 `LoadClashConfig` 的 `EventHub.on` 统一移到 `EntryAbility.onCreate` 各注册一次（从 commonEvent 回调和 `ClashCoreInit` 中移除），`onDestroy` 中 `EventHub.off` 对称注销。② `onDestroy` 对已成功订阅的 `commonEvent` 执行 `commonEventManager.unsubscribe(this.subscriber, callback)`（带 try/catch 与错误回调日志），置空引用与订阅标志；并加 `destroyed` 标志处理 `createSubscriber` 异步返回晚于 `onDestroy` 的边界，避免漏退订。③ 删除 `EntryAbility` 自带的第二个 `proxyStartedTimer`，commonEvent 时长广播与 `StartVpn` 统一走 `ClashViewModel.startProxyTimer()`（`Timer.start` 内部先清旧 interval 的单例计时器）：`vpnStarted=true` 时即使 UI Ability 销毁也继续刷新后台卡片时长，`vpnStarted=false` 时 `onDestroy` 复位。 |
+| 10 | **已修复（本次）** | `SocketProxyService.ets:33, 55-60`<br>`MeowVpnService.ets:78-80, 269-270, 299-304, 510` | **启动切网事件由单次布尔吞改时间窗忽略**。`MeowVpnService` 用 `ignoreNetworkChangeUntil`（4s 启动窗口 `STARTUP_NETWORK_IGNORE_MS`）替代 `ignoreStartupNetworkChange` 布尔，覆盖注册监听后连发的 `netAvailable` 与 `netConnectionPropertiesChange` 多次事件；`onNetworkChanged` 同时检查 `this.isStopped`，`stopVpn()` 清零该时间戳。其余切网职责划分保持：UI 侧 `SocketProxyService` 只设 5s 看门狗宽限期并刷邻居表，`:vpn` 侧经 NAPI 关连接与刷 DNS（两侧 `NetworkChangeMonitor.start` 均幂等）。 |
 
 ---
 
 ### 1.4 P2：长稳与体验
 
 - `MeowVpnService.ets:172-181, 78`：重复启动时固定 `await sleep(500)` 等待旧 TUN 回收，而非监听确认释放事件；`onRemoteMessage` 中 `startListener()` 在 `this.startVpn()` 前调用（`:78`），若 `startVpn` 内部 `getTunFd` 失败提前返回，traffic listener 遗留运行。
-- `EntryAbility.onDestroy()`（`:354-371`）未停止 `ClashViewModel.proxyStartedTimer`；`Index.logListData` 已在本次加上 3000 条上限与批量刷新（详见 2.4 阶段 D）。
-- `AppState.ets:284`：`ResetConfig()` 调 `StopVpn()` 未 await 就继续清空配置库与 AppStorage。
+- `ClashViewModel.proxyStartedTimer` 现为唯一计时器（P1 已合并 `EntryAbility` 重复计时器）；`vpnStarted=false` 时 `EntryAbility.onDestroy` 会复位，VPN 在后台继续运行时有意保留以刷新卡片时长，不属于泄漏。
+- `AppState.ets:283-284`：`ResetConfig()` 已 `await ClashViewModel.StopVpn()` 后再清空配置库与 AppStorage（P0 已修）。
 - `SocketStubService.ets:45-51` + `ClashVpnAbility.ets:14-19`：`startService` 的 `catch` 只打日志**不向上 rethrow**，但已新增清理 `ClashBox.sock` / `clash_go.sock` 残留文件的动作；未清理 `vpn_ipc.lock`。由于内层吞错，外层 `ClashVpnAbility` 的 `try` 正常走完并打印「启用核心 meow-rs 成功」（`:17`），外层自身的 `catch` 不会触发。
 
 ---
@@ -109,8 +109,8 @@
 |---|---|---|---|
 | 1 | `startClash` 确认闭环到 UI、`StartVpn()` 返回真实布尔值、`StopVpn()` await `stopClash()` 后再发 `checkIpInfo` | 消除「假开启」「假关闭」与提前查询出口 IP | **已完成（本次）** |
 | 2 | 入站 `JSON.parse` 入 try、双向 EOF 分帧缓冲与跨 chunk 拼帧、客户端 `ClashBox.sock` 请求补 EOF（含 Rust `clash_go.sock` 循环读完整帧） | 消除拆包粘包导致的解析异常 | **已完成（本次）** |
-| 3 | `loadVpnOptions` 内两处 `setOptionStates` 加 `await`；`StartedClash`/`StopedClash` 同步 `Index.proxyEnabled`；删除 `StartVpn` 里会挤掉 `EntryAbility` 监听的 `EventHub.on(StopedClashEntry)` | 消除旧配置生效与部分开关状态错位 | **已完成（本次）**（`onDestroy` 覆盖卡片状态属 P1 待做） |
-| 4 | `EventHub` / `CommonEvent` 退订对称（`unsubscribe`）；`ReStartVpn` 纳入 `changeCoreInFlight` 统一闸门；`SocketStubService` 失败 rethrow 以阻止误报成功 | 消除监听器泄漏与恢复风暴 | **待做**（看门狗定时器清理、`Timer.start` 防重入、`startLog` 旧 observer 关闭、StartVpn 重试间隔已完成） |
+| 3 | `loadVpnOptions` 内两处 `setOptionStates` 加 `await`；`StartedClash`/`StopedClash` 同步 `Index.proxyEnabled`；删除 `StartVpn` 里会挤掉 `EntryAbility` 监听的 `EventHub.on(StopedClashEntry)`；卡片开关由 `ClashVpnAbility.onDestroy` 按真实隧道退出同步 | 消除旧配置生效与开关/卡片状态错位 | **已完成**（含 P1 #6） |
+| 4 | `EventHub` / `CommonEvent` 退订对称（`unsubscribe`）；`ReStartVpn` 纳入 `changeCoreInFlight` 等统一闸门；`SocketStubService` 失败 rethrow 以阻止误报成功 | 消除监听器泄漏与恢复风暴 | **大部分已完成**（前两项与看门狗清理、单例计时器防重入、StartVpn 重试间隔均已落地；剩余 `SocketStubService.startService` 失败 rethrow 归 P2） |
 
 ---
 
@@ -279,7 +279,7 @@ GEO 明细（十进制 MB / 二进制 MiB）：`Country.mmdb` **7.65 MB（7.30 M
 - `MeowVpnService.stopVpn()`（`MeowVpnService.ets:301-309`）有 `isStopped` 防重入：停 networkMonitor → 关闭 protect socket → `stopTun()`（唤醒停止、递增代次防旧任务清掉新会话、清 TUN 活跃标记、等待循环退出、`close(fd)`、`engine::reset_flows()` 清空会话与历史）→ `super.stopVpn()` 销毁 `vpnConnection`。
 - **不会释放的部分**：
   - `:vpn` 进程本身及其 Tokio runtime、mimalloc arena、已加载的 GEO 索引、`libmeow.so` 映射全部保留（设计为常驻，供测速/配置加载/卡片使用）；被换出的 mimalloc/jemalloc 冷页也留在 zRAM 等待下次访问或继续保留。
-  - 主进程的 `logListData`（现封顶 3000 条）、连接/请求列表（现各封顶 1000 条）、图片/字形缓存、Navigation 与 Tab 页面缓存保留但不会无界增长；EventHub 动态监听重复注册仍需在 P1 收敛。
+  - 主进程的 `logListData`（现封顶 3000 条）、连接/请求列表（现各封顶 1000 条）、图片/字形缓存、Navigation 与 Tab 页面缓存保留但不会无界增长；EntryAbility 的 EventHub/CommonEvent 监听已在 onDestroy 对称退订（P1 已收敛）。
   - 主页 `Speed` 卡因 `@Consume @Watch('syncTimer') proxyEnabled` 变化会停止自身定时器并把上下行文本置为 `'0 B'`；`Index` 的 `StoppedClash` 监听不再维护旧的 `ChartData`（该状态已随折线图一并删除）。
 
 ---
@@ -305,9 +305,9 @@ GEO 明细（十进制 MB / 二进制 MiB）：`Country.mmdb` **7.65 MB（7.30 M
 | **P0** | **已完成（本次）** | `logListData` 无上限 | 3000 条硬上限 + 200ms 批量合并刷新 + `StartLog`/`AppLog` 统一 `enableLogger` 门控 + 导出 200 条分块写盘 + `finally closeSync`（另修复 `startLog` 旧 observer 泄漏）。 |
 | **P0** | **已完成（本次）** | 连接/请求列表合并只增不减 | 合并后及 `pushData` 内双重 1000 上限截断，不再把内核已淘汰历史无限留在前端。 |
 | **P1** | **已完成（本次顺带）** | `Connect.ets` / `Request.ets` 多路轮询定时器 | 统一 `restartPolling()` 先清后设，`aboutToDisappear` 幂等清理，加 `fetchInFlight` 防轮询重入。 |
-| **P1** | 仍存在（已消除 StartVpn 挤监听点） | EventHub / CommonEvent 监听累积与退订 | `StartVpn` 内挤掉其他监听的 `EventHub.on(StopedClashEntry)` 已删；`EntryAbility` 在收到 `code === 0` 广播时仍重复 `EventHub.on(StopedClashEntry)`（虽默认先 off 旧监听，但每次广播都新建闭包替换），仍建议固定监听初始化一次并在 `onDestroy` 补 `commonEventManager.unsubscribe(this.subscriber)`、reset `ClashViewModel.proxyStartedTimer`。 |
+| **P1** | **已完成（本次）** | EventHub / CommonEvent 监听累积与退订 | `StopedClashEntry` / `LoadClashConfig` 固定于 `EntryAbility.onCreate` 注册一次并在 `onDestroy` `EventHub.off`；commonEvent 广播不再注册 EventHub；`onDestroy` 补 `commonEventManager.unsubscribe`（含 `destroyed` 防异步订阅泄漏）与 `proxyStartedTimer` 单例去重/条件复位。 |
 | **P1** | **已完成（本次）** | `Log.ets` 原地排序 + `@Consume` 回写污染 | 改纯函数 `sortedLogs()`（`slice().sort` + 搜索派生），不修改共享 `@Provide logListData`，消除搜索日志覆盖全量日志的隐藏 bug。 |
-| **P1** | 配置全文 `ArrayBuffer` + `configStr` 双份峰值 | `Index.ets:1052-1075` | 解码完成后立即释放局部 Buffer 引用（块级作用域），避免大字符串 `console.debug` 全量打印配置（`:1072` 日志本身在大配置下也是一次大格式化开销）。 |
+| **P1** | **已完成（本次）** | 配置全文 `ArrayBuffer` + `configStr` 双份峰值 | `Index.ets:1050-1080` `LoadConfigStr` 中 `ArrayBuffer` / `Uint8Array` / `TextDecoder` 收敛到独立块级作用域，解码赋值给 `configStr` 后立即出作用域释放引用（`finally closeSync(file)` 保持不变）；删除全量配置 `console.debug` 格式化打印，只输出字节数日志。 |
 | **P2** | 主进程 `native heap` 基线偏高（~40～59 MB PSS） | `Index.ets:328, 434-551`、各 `Image` | 控制 `Navigation(pageInfos)` 栈深度，确认二级页返回时正确 pop 释放 C++ 节点树；弹窗/`bindSheet` 关闭后清理残留引用；大图按显示尺寸缩略解码（如 1024×1024 图标仅在需要时解码原尺寸），减少 PixelMap 位图驻留。精确归因可用 DevEco Profiler 的 Native Allocations 录一次「切 Tab → 进详情 → 返回」。 |
 | **P2** | **大部分已完成（本次）** | protect 并发闸门与取消竞态（见 1.2 #5） | 内核 `protect` 超时本就返回 `Err` 中止拨号；本次修复了 `done/cancelled` 共用标志导致的取消误判竞态（已重编 `libmeow.so`），ArkTS 侧已加 32 并发 / 512 队列闸门与代次失效。 |
 | **P2** | `:vpn` 独占 SwapPss 中的 mimalloc 冷 buffer（~16 MB） | Rust 会话/UDP NAT/DNS 缓存配置 | 合理收敛空闲连接超时、UDP NAT 老化时间与 DNS 缓存条目上限，使冷页在 mimalloc arena 中被复用/回收而非长期换到 zRAM。 |
@@ -315,4 +315,4 @@ GEO 明细（十进制 MB / 二进制 MiB）：`Country.mmdb` **7.65 MB（7.30 M
 
 ### 2.6 一句话总结
 
-**当前 HAP（约 52.6 MB）的静态大头是 GEO（42.7%）和 Rust 原生库（30.1%），而运行时的主进程物理内存大头已经变成 native heap（C++ UI 节点树、Skia 字形与图片位图缓存，PSS 约 40～59 MB，另有约 27 MB 冷页在 zRAM），而非 `libmeow.so` 或 ArkWeb（均已隔离出主进程）**；主进程 ArkTS 堆本身稳定在 ~15～19 MB，原先三处无界缓存（`logListData`、连接/请求前端合并数组）本次均已加上硬上限（3000 / 1000 条）与批量刷新，剩余线性风险主要是 P1 的 EventHub/CommonEvent 监听退订不彻底。`:vpn` 进程的 ~98 MB Swap 主要是共享库冷页（mapcount 40～50 分摊）与 jemalloc 冷对象被系统压入 zRAM 的正常现象，独占 SwapPss 仅 ~23 MB（物理代价约 8～12 MB）；关闭 VPN 只回收 TUN 与隧道会话，常驻进程与上述缓存不会归零。
+**当前 HAP（约 52.6 MB）的静态大头是 GEO（42.7%）和 Rust 原生库（30.1%），而运行时的主进程物理内存大头已经变成 native heap（C++ UI 节点树、Skia 字形与图片位图缓存，PSS 约 40～59 MB，另有约 27 MB 冷页在 zRAM），而非 `libmeow.so` 或 ArkWeb（均已隔离出主进程）**；主进程 ArkTS 堆本身稳定在 ~15～19 MB，原先三处无界缓存（`logListData`、连接/请求前端合并数组）均已加上硬上限（3000 / 1000 条）与批量刷新，EventHub/CommonEvent 监听重复注册与退订不全、配置读取临时 Buffer 峰值等 P1 项也已完成收敛。`:vpn` 进程的 ~98 MB Swap 主要是共享库冷页（mapcount 40～50 分摊）与 jemalloc 冷对象被系统压入 zRAM 的正常现象，独占 SwapPss 仅 ~23 MB（物理代价约 8～12 MB）；关闭 VPN 只回收 TUN 与隧道会话，常驻进程与上述缓存不会归零。

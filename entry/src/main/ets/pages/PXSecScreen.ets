@@ -211,36 +211,30 @@ export struct PXSecScreen{
                   }
                   this.isSwitching = true
                   try {
-                    const groups = await ClashViewModel.waitForProxyGroups('PXSecScreen-SwitchProxy')
+                    // 与主页一致：按真实隧道状态决定开关，去掉代理组未就绪即强制 StopVpn 的逻辑
+                    const running = await ClashViewModel.queryActualRunning()
+                    hilog.info(0xFF00, 'StartProxy', `#WindowChange#Timer PX外屏点击事件 running=${running}`)
+                    if (running || ClashViewModel.vpnStarted) {
+                      await ClashViewModel.StopVpn()
+                      this.proxyEnabled = ClashViewModel.vpnStarted
+                    } else {
+                      const started = await ClashViewModel.StartVpn()
+                      this.proxyEnabled = started && ClashViewModel.vpnStarted
+                    }
+                    // 后台刷新代理组列表供展示，不影响本次开关结果
+                    const groups = await ClashViewModel.waitForProxyGroups('PXSecScreen-SwitchProxy').catch((): ProxyGroup[] => [])
                     if (groups.length > 0) {
                       this.proxyGroups.empty()
                       this.proxyGroups.pushData(groups.filter((item) => item.hidden !== true))
                       this.proxyGroups.refresh()
                     }
-                    // 与主页一致：以本地已加载的代理组为准，避免冷启动时 waitForProxyGroups 尚未就绪就误判失败
-                    if (this.proxyGroups.totalCount() === 0) {
-                      if (this.uiConfig.isVibrate) {
-                        customVibrator.vibratorTriggerOfHapticClockTimer()
-                      }
-                      // 配置页没有数据，或者代理节点未加载
-                      Xb_ToastUtil.showToast({ message: $r('app.string.start_prompt') })
-                      // vpn小钥匙可能卡死，关闭vpn小钥匙
-                      await ClashViewModel.StopVpn()
-                    } else {
-                      hilog.info(0xFF00, 'StartProxy', `#WindowChange#Timer PX外屏点击事件`)
-                      this.proxyEnabled = !this.proxyEnabled
-                      if (this.proxyEnabled) {
-                        const started = await ClashViewModel.StartVpn()
-                        if (!started) {
-                          this.proxyEnabled = false
-                        }
-                      } else {
-                        await ClashViewModel.StopVpn()
-                      }
-                      if (this.uiConfig.isVibrate) {
-                        customVibrator.vibratorTriggerOfHapticClockTimer()
-                      }
+                    if (this.uiConfig.isVibrate) {
+                      customVibrator.vibratorTriggerOfHapticClockTimer()
                     }
+                  } catch (e) {
+                    console.error(`PXSecScreen switch failed: ${(e as Error)?.message ?? String(e)}`)
+                    this.proxyEnabled = ClashViewModel.vpnStarted
+                    Xb_ToastUtil.showToast({ message: $r('app.string.start_prompt') })
                   } finally {
                     this.isSwitching = false
                   }

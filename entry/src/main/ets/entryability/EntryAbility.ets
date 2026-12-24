@@ -14,10 +14,8 @@ import { ProxyActionType } from '../widget/model/FormCardConstant';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 import { UrlUtils } from '../common/utils/UrlUtils';
-import { BundleInfo, PROXY_STARTED_DURATION_INIT_VALUE } from '../common/entity/Constants'
+import { BundleInfo } from '../common/entity/Constants'
 import { commonEventManager } from '@kit.BasicServicesKit';
-import { Timer } from '../common/utils/HHmmssTimer';
-import { number2Time } from '../common/utils/TimeConvertUtil';
 import { AppContext } from '../common/utils/AppContext';
 import { customVibrator } from '../common/utils/VibratorUtil';
 import { StatusBarConfig, StatusBarIconResource,
@@ -59,6 +57,8 @@ export default class EntryAbility extends UIAbility {
   /** @description 核心存活看门狗定时器，onDestroy 时必须清理，避免 Ability 重建后叠加多路重启 */
   private coreWatchdogTimer: number = -1
   private subscriber: commonEventManager.CommonEventSubscriber | null = null;
+  private commonEventSubscribed: boolean = false;
+  private destroyed: boolean = false;
   private windowLimits: window.WindowLimits = {
     minWidth: 1345,
     minHeight: 498,
@@ -68,7 +68,6 @@ export default class EntryAbility extends UIAbility {
   private subscribeInfo: commonEventManager.CommonEventSubscribeInfo = {
     events: ["VpnServiceTimeEvent"]
   };
-  private proxyStartedTimer = new Timer()
   private avoidManager: Xb_AvoidanceManager | undefined = undefined;
   private avoidListener: (avoidance: SmartAvoidance) => void = (newAvoidance) => {
     AppStorage.setOrCreate('bottomRectHeight', newAvoidance.bottom);
@@ -82,15 +81,25 @@ export default class EntryAbility extends UIAbility {
   // 冷启动
   async onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'Ability onCreate');
+    this.destroyed = false
     // 赋值临时储存want
     this.want = want
-    // 优先级最高-初始化内核；先挂上 context，供 ChangeCore 就绪检测使用
-    ClashViewModel.context = this.context
-    AppContext.setAbilityContext(this.context)
-    await ClashViewModel.ChangeCore(undefined, false)
-    // 卡片Id持久化管理 并 监听卡片事件
+    // 卡片Id持久化管理 并 监听卡片事件（需在首次 ChangeCore 前就位，恢复路径会读写卡片状态）
     cardManager.init(this.context)
+    // 优先级最高-初始化内核；提前绑定 context 与 onConnectionRefused 回调，避免冷启动窗口内 IPC 拒绝无人处理
+    AppContext.setAbilityContext(this.context)
+    ClashViewModel.bindSocketContext(this.context)
+    // EventHub 固定监听只注册一次（不再放进 commonEvent 回调或每次启动流程里重复注册）
+    EventHub.on(EventKey.StopedClashEntry, () => {
+      hilog.info(0x001, "EntryAbility", "StopedClashEntry")
+      ClashViewModel.proxyStartedTimer.reset()
+    })
+    EventHub.on(EventKey.LoadClashConfig, (isPatch: boolean) => {
+      ClashViewModel.loadConfig(isPatch, 'EntryAbility-EventKey.LoadClashConfig');
+    });
+    // 卡片监听提前到首次 ChangeCore 之前注册：避免卡片冷拉起 Ability 时 postCardAction 在 ChangeCore 等待期间无人接收导致转圈
     this.registerCardEvent()
+    await ClashViewModel.ChangeCore(undefined, false)
     // 初始化KV数据库
     Xb_KVdbUtil.initKVManager(this.context, 'clash_box')
     // 备份恢复工具初始化
@@ -134,39 +143,36 @@ export default class EntryAbility extends UIAbility {
     // 订阅ClashVpnAbility中的事件 -> 将运行时间同步显示在 卡片
     commonEventManager.createSubscriber(this.subscribeInfo,
       (err: BusinessError, commonEventSubscriber: commonEventManager.CommonEventSubscriber) => {
-        if (!err) {
-          console.info(`Succeeded in creating subscriber.`);
-          this.subscriber = commonEventSubscriber;
-          try {
-            commonEventManager.subscribe(this.subscriber,
-              (err: BusinessError, data: commonEventManager.CommonEventData) => {
-                if (err) {
-                  console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
-                } else {
-                  console.info(`Succeeded in subscribing, data is ` + JSON.stringify(data));
-                  if (data.code === 0) {
-                    // 计算时间
-                    const vpnServiceStartTime = Number(data.data)
-                    // 启动前先初始化卡片显示文本
-                    cardManager.pushCartVpnServiceTime(PROXY_STARTED_DURATION_INIT_VALUE)
-                    this.proxyStartedTimer.start((time) => {
-                      EventHub.sendEvent(EventKey.ProxyDuration, time)
-                      cardManager.pushCartVpnServiceTime(number2Time(time))
-                    }, vpnServiceStartTime)
-
-                    EventHub.on(EventKey.StopedClashEntry, () => {
-                      hilog.info(0x001, "EntryAbility", "StopedClashEntry")
-                      this.proxyStartedTimer.reset()
-                    })
+        if (err) {
+          console.error(`Failed to create subscriber. Code is ${err.code}, message is ${err.message}`);
+          return
+        }
+        // Ability 可能在 createSubscriber 异步返回前已销毁，避免订阅后无人退订
+        if (this.destroyed) {
+          return
+        }
+        console.info(`Succeeded in creating subscriber.`);
+        this.subscriber = commonEventSubscriber;
+        try {
+          commonEventManager.subscribe(this.subscriber,
+            (err: BusinessError, data: commonEventManager.CommonEventData) => {
+              if (err) {
+                console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
+              } else {
+                console.info(`Succeeded in subscribing, data is ` + JSON.stringify(data));
+                if (data.code === 0) {
+                  const vpnServiceStartTime = Number(data.data)
+                  if (Number.isFinite(vpnServiceStartTime)) {
+                    // 复用 ViewModel 单例计时器，避免与 doStartVpn 的计时器并发发 ProxyDuration
+                    ClashViewModel.startProxyTimer(vpnServiceStartTime)
                   }
                 }
-              });
-          } catch (error) {
-            let err: BusinessError = error as BusinessError;
-            console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
-          }
-        } else {
-          console.error(`Failed to create subscriber. Code is ${err.code}, message is ${err.message}`);
+              }
+            });
+          this.commonEventSubscribed = true;
+        } catch (error) {
+          let err: BusinessError = error as BusinessError;
+          console.error(`Failed to subscribe. Code is ${err.code}, message is ${err.message}`);
         }
       });
 
@@ -313,6 +319,8 @@ export default class EntryAbility extends UIAbility {
     // Ability has brought to foreground
     AppStorage.setOrCreate('ForwardState', true)
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'Ability onForeground');
+    // 回到前台立即对账一次真实隧道状态（覆盖系统在桌面/系统设置侧关闭或开启 VPN 导致的卡片与 UI 状态偏移）
+    void ClashViewModel.syncProxyState('onForeground')
 
     // 应用切回前台时，触发一次配置更新检查
     // this.checkConfigAutoUpdate();
@@ -347,6 +355,7 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'Ability onDestroy');
+    this.destroyed = true
     // 清理周期定时器，避免 Ability 重建后看门狗/卡片测速叠加
     if (this.coreWatchdogTimer !== -1) {
       clearInterval(this.coreWatchdogTimer)
@@ -356,10 +365,30 @@ export default class EntryAbility extends UIAbility {
       clearInterval(this.cardDelayTimer)
       this.cardDelayTimer = -1
     }
+    // 对称退订 CommonEvent 与本 Ability 注册的 EventHub 监听，防止闭包持有 Ability 实例
+    if (this.commonEventSubscribed && this.subscriber) {
+      try {
+        commonEventManager.unsubscribe(this.subscriber, (err: BusinessError) => {
+          if (err) {
+            hilog.warn(0x0000, 'EntryAbility', `commonEvent unsubscribe failed: ${err.message}`)
+          }
+        })
+      } catch (e) {
+        hilog.warn(0x0000, 'EntryAbility', `commonEvent unsubscribe threw: ${(e as Error).message}`)
+      }
+    }
+    this.subscriber = null
+    this.commonEventSubscribed = false
+    EventHub.off(EventKey.StopedClashEntry)
+    EventHub.off(EventKey.LoadClashConfig)
+    // ViewModel 的 proxyStartedTimer 是单例计时器：VPN 仍在后台运行时保留以继续刷新卡片时长，未运行则复位
+    if (!ClashViewModel.vpnStarted) {
+      ClashViewModel.proxyStartedTimer.reset()
+    }
     this.saveConfigThePreferences()
     // 移除卡片监听事件
     this.unRegisterCardEvent()
-    cardManager.pushCartProxyMode(false)
+    // 不在 UI Ability 销毁时推送卡片开关：UI 关闭不代表 :vpn 隧道停止（若系统随后连带停 VPN，由 ClashVpnAbility.onDestroy 同步 false）
     // 停止配置自动更新服务
     this.stopConfigAutoUpdateService()
   }
@@ -417,27 +446,38 @@ export default class EntryAbility extends UIAbility {
         const formId = obj['formId'] as string
         // 持久化卡片Id
         cardManager.addCardId(formId)
+        // 立即按 :vpn 真实运行状态对账卡片，避免 addCardId 先推持久化旧值后无人纠正
+        void ClashViewModel.syncProxyState('card-updateFormId')
         // 触发卡片更新事件
         return new Params()
       })
 
       // 卡片切换代理
       this.callee.on('cardChangeProxy', (indata: rpc.MessageSequence) => {
-        // TODO 卡片开启服务后打开UI会显示 is not callable
-        // TODO 后台卡片不走流
+        let proxyActionType: ProxyActionType | undefined = undefined
+        try {
+          const obj = JSON.parse(indata.readString()) as object
+          const action = obj['proxyActionType'] as ProxyActionType
+          if (action === ProxyActionType.START || action === ProxyActionType.STOP) {
+            proxyActionType = action
+          }
+        } catch (e) {
+          hilog.error(0x0000, 'EntryAbility', `cardChangeProxy parse failed: ${(e as Error)?.message ?? String(e)}`)
+        }
+        if (proxyActionType === undefined) {
+          cardManager.pushCartLoading(false)
+          return new Params()
+        }
         cardManager.pushCartLoading(true)
         hilog.info(0x0000, 'EntryAbility', 'cardChangeProxy');
-        const obj = JSON.parse(indata.readString()) as object
-        const proxyActionType = obj['proxyActionType'] as ProxyActionType
-
         this.CardClashCoreEvent(proxyActionType).catch((error: Error) => {
           hilog.error(0x0000, 'EntryAbility', 'Card operation failed: %{public}s',
             error?.message ?? JSON.stringify(error));
-          // 初始化、RPC 或启停失败都必须解除 loading，并恢复到最后确认的状态。
-          cardManager.pushCartProxyMode(cardManager.getProxyEnabled(), '操作失败，请重试')
+          // 初始化、RPC 或启停失败都必须解除 loading，并恢复到真实运行状态。
+          cardManager.pushCartProxyMode(ClashViewModel.vpnStarted, '操作失败，请重试')
         })
 
-        return null
+        return new Params()
       })
 
       // 刷新节点状态
@@ -481,9 +521,7 @@ export default class EntryAbility extends UIAbility {
     }
     this.isChangeCore = true
     await ClashViewModel.initProfile();
-    EventHub.on(EventKey.LoadClashConfig, (isPatch: boolean) => {
-      ClashViewModel.loadConfig(isPatch, 'ClashCoreInit-EventKey.LoadClashConfig');
-    });
+    // LoadClashConfig 监听已移至 onCreate 固定注册一次并在 onDestroy 对称 off
     // 监测vpn服务是否被回收，并且重新启动。
     // 切网宽限期内跳过：网络切换会导致瞬时 RPC 失败，整段重启易触发 TUN/IPC 竞态崩溃。
     this.coreWatchdogTimer = setInterval(async () => {
@@ -536,48 +574,50 @@ export default class EntryAbility extends UIAbility {
   /** @description 卡片Clash核心触发事件 */
   private async CardClashCoreEvent(proxyActionType: ProxyActionType): Promise<void> {
     hilog.info(0x0000, 'EntryAbility', '%{public}s', 'CardClashCoreEvent');
-    // 后台初始化不依赖 UI；若由卡片完成核心初始化，打开应用时再刷新节点。
-    if (!this.uiContext) {
-      this.cardCoreInitialized = true
-    }
-    await this.ensureCoreReady();
-
-    if (proxyActionType === ProxyActionType.START) {
-      // 冷启动内核可能尚未监听 IPC；先等待并就绪本地配置，再进入 StartVpn。
-      // 不在此直接读取一次 vpnConfigIsLoad 后退出，避免绕过 StartVpn 的补加载流程。
-      const loaded = await ClashViewModel.ensureConfigLoaded('CardClashCoreEvent')
-      if (!loaded) {
-        cardManager.pushCartProxyMode(false, '配置加载失败，请检查订阅或稍后重试')
-        return
-      }
-    }
-
-    const proxyNodeInfo = cardManager.getSelectedProxyNode()
-    hilog.info(0x0000, 'EntryAbility', '%{public}s', JSON.stringify(proxyNodeInfo))
-
-    // 启动/停止代理
-    if (proxyNodeInfo?.profile) {
-      ClashViewModel.changeProxy(proxyNodeInfo.profile, proxyNodeInfo.g, proxyNodeInfo.p)
-
-      console.log('卡片 - 启动/停止代理', proxyActionType)
-
-      if (proxyActionType === ProxyActionType.START) {
-        const started = await ClashViewModel.StartVpn()
-        if (started) {
-          setTimeout(() => {
-            this.refreshState(proxyNodeInfo?.p ?? '')
-          }, 500)
-        }
-      } else {
+    try {
+      if (proxyActionType === ProxyActionType.STOP) {
+        // 停止路径无需先确保核心初始化完成，直接走 ViewModel/扩展串行停止队列
         await ClashViewModel.StopVpn()
         clearInterval(this.cardDelayTimer)
+        this.cardDelayTimer = -1
+        return
       }
-      // if (this.uiConfig.isVibrate) {
-      customVibrator.vibratorTriggerOfHapticClockTimer()
-      // }
-    } else {
-      cardManager.pushCartProxyMode(false, '请先选中一个节点')
-      return
+
+      // START 分支
+      // 若已有启动流程在途（例如应用内刚点击启动），直接并入该流程，不再并发跑 changeProxy/ensureCoreReady
+      if (ClashViewModel.isVpnStarting()) {
+        await ClashViewModel.StartVpn()
+        return
+      }
+      // 若隧道已在真实运行，直接同步卡片与 UI 返回，避免重复销毁/重建 TUN
+      if (await ClashViewModel.queryActualRunning()) {
+        await ClashViewModel.syncProxyState('CardClashCoreEvent-already-running')
+        return
+      }
+      // 后台初始化不依赖 UI；若由卡片完成核心初始化，打开应用时再刷新节点。
+      if (!this.uiContext) {
+        this.cardCoreInitialized = true
+      }
+      await this.ensureCoreReady();
+
+      const proxyNodeInfo = cardManager.getSelectedProxyNode()
+      hilog.info(0x0000, 'EntryAbility', '%{public}s', JSON.stringify(proxyNodeInfo))
+
+      if (!proxyNodeInfo?.profile) {
+        cardManager.pushCartProxyMode(false, '请先选中一个节点')
+        return
+      }
+      // 之前未 await 的 changeProxy 会与 StartVpn 的 loadConfig/loadVpnOptions 并发竞争，这里必须 await
+      if (proxyNodeInfo.g && proxyNodeInfo.p) {
+        await ClashViewModel.changeProxy(proxyNodeInfo.profile, proxyNodeInfo.g, proxyNodeInfo.p)
+      }
+      const started = await ClashViewModel.StartVpn()
+      if (!started) {
+        cardManager.pushCartProxyMode(false, '启动失败，请重试')
+      }
+    } finally {
+      // 无论成功、失败还是提前 return，都保证下发一次带 loading:false 的真实状态，卡片绝不残留转圈
+      cardManager.pushCartProxyMode(ClashViewModel.vpnStarted)
     }
   }
 

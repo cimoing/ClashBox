@@ -4,7 +4,7 @@
       "name": "VpnSwitchWidget2x2",
       "displayName": "$string:VpnSwitchWidget2x2_display_name",
       "description": "$string:VpnSwitchWidget2x2_desc",
-      "src": "./ets/widget/pages/VpnSwitchWidget2x2.ets",
+      "src": "./ets/widget/pages/VpnSwitchWidget1x2.ets",
       "uiSyntax": "arkts",
       "window": {
         "designWidth": 720,

@@ -75,8 +75,9 @@ export class MeowVpnService extends CommonVpnService {
   private protectActive: number = 0
   private protectGeneration: number = 0
   private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
-  /** VPN 刚拉起时系统会连发 netAvailable，这时还没有业务连接可关 */
-  private ignoreStartupNetworkChange: boolean = false
+  /** VPN 刚拉起时系统会在注册监听后连发 netAvailable/属性变化，用时间窗整体忽略而非只吞一次 */
+  private ignoreNetworkChangeUntil: number = 0
+  private static readonly STARTUP_NETWORK_IGNORE_MS: number = 4000
 
   override onClientClosed(clientId: number): void {
     this.requestSessions.delete(clientId)
@@ -151,27 +152,67 @@ export class MeowVpnService extends CommonVpnService {
   }
   /** 防止多次调用 stopVpn 导致 stopTun 重复执行 */
   private isStopped: boolean = false
+  /** 当前 TUN 隧道真实运行标记：仅在核心确认 startClash 成功后置 true，stopVpn/启动回滚置 false */
+  private tunnelActive: boolean = false
+  /** 启停操作串行队列与后到 stop 优先标记：杜绝 startVpn 与 stopVpn 并发改 vpnConnection/TUN */
+  private vpnControlChain: Promise<void> = Promise.resolve()
+  private pendingStop: boolean = false
+
+  private enqueueVpnControl(task: () => Promise<boolean>): Promise<boolean> {
+    const prev = this.vpnControlChain
+    let release: () => void = () => {}
+    this.vpnControlChain = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return prev.then(task).finally(() => {
+      release()
+    })
+  }
 
   async onRemoteMessage(code: number, data: (string | number | boolean)[]): Promise<string | number | boolean> {
     switch (code) {
+      case ClashRpcType.queryVpnRunning: {
+        // 查询类立即响应（不入启停队列），供 UI/卡片对账真实隧道状态
+        return this.tunnelActive && !this.isStopped && this.vpnConnection !== undefined
+      }
       case ClashRpcType.startClash: {
-        startListener()
-        const ok = await this.startVpn()
-        if (!ok) {
-          // 启动失败立即停掉已拉起的 listener，避免无 TUN 空转
-          try {
-            stopListener()
-          } catch (e) {
-            console.warn(`stopListener after failed start failed: ${(e as Error)?.message ?? String(e)}`)
+        this.pendingStop = false
+        return await this.enqueueVpnControl(async (): Promise<boolean> => {
+          if (this.pendingStop) {
+            console.warn('ClashVPN startClash skipped: superseded by pending stop')
+            return false
           }
-        }
-        return ok
+          startListener()
+          const ok = await this.startVpn()
+          if (!ok) {
+            // 启动失败立即停掉已拉起的 listener，避免无 TUN 空转
+            try {
+              stopListener()
+            } catch (e) {
+              console.warn(`stopListener after failed start failed: ${(e as Error)?.message ?? String(e)}`)
+            }
+          }
+          // 执行 startVpn 期间若收到了新的 stop 请求，立即回滚本次 TUN，保证停止意图最终生效
+          if (this.pendingStop) {
+            console.warn('ClashVPN startClash rolled back: stop arrived during start')
+            this.stopVpn()
+            try {
+              stopListener()
+            } catch (_) {}
+            return false
+          }
+          return ok
+        })
       }
       case ClashRpcType.stopClash: {
-        // ★ 先停止 tun 再停止 listener；全部同步完成后才 resolve，UI await 回包即可确认 TUN 已拆除
-        this.stopVpn()
-        stopListener()
-        return true
+        // 同步标记停止意图，唤醒任何正在执行中的启动分支在结束后立即回滚
+        this.pendingStop = true
+        return await this.enqueueVpnControl(async (): Promise<boolean> => {
+          // ★ 先停止 tun 再停止 listener；全部同步完成后才 resolve，UI await 回包即可确认 TUN 已拆除
+          this.stopVpn()
+          stopListener()
+          return true
+        })
       }
       default: {
         return "不支持当前操作"
@@ -266,10 +307,11 @@ export class MeowVpnService extends CommonVpnService {
     try {
       tunFd = await super.getTunFd(config)
       if (tunFd > -1) {
-        this.ignoreStartupNetworkChange = true
+        this.ignoreNetworkChangeUntil = Date.now() + MeowVpnService.STARTUP_NETWORK_IGNORE_MS
         // 等核心在 clash_go.sock 回 startClash 确认帧后才算启动成功，失败立即回滚 TUN 与 vpnConnection
         const coreStarted = await this.startClash(tunFd)
         if (coreStarted) {
+          this.tunnelActive = true
           this.startNetworkMonitor()
           return true
         }
@@ -296,9 +338,8 @@ export class MeowVpnService extends CommonVpnService {
    * 不在此处销毁/重建 VPN 连接，避免与 UI 看门狗叠加成启停竞态。
    */
   private async onNetworkChanged(): Promise<void> {
-    if (this.ignoreStartupNetworkChange) {
-      this.ignoreStartupNetworkChange = false
-      console.info('ClashVPN ignore startup network change')
+    if (this.isStopped || Date.now() < this.ignoreNetworkChangeUntil) {
+      console.info('ClashVPN ignore network change in startup window or stopped')
       return
     }
     console.info('ClashVPN network changed, refreshing DNS and connections via NAPI')
@@ -502,11 +543,13 @@ export class MeowVpnService extends CommonVpnService {
   }
 
   stopVpn() {
+    this.tunnelActive = false
     if (this.isStopped) return
     this.isStopped = true
     // 代次递增使在途/排队的 protect 完成后不再 setFdMap 到新会话
     this.protectGeneration++
     this.protectQueue = []
+    this.ignoreNetworkChangeUntil = 0
     this.networkMonitor.stop()
     closeVpnLocalSocket(this.clashSocket)
     this.clashSocket = undefined

@@ -198,6 +198,8 @@ struct Index {
   @Provide thePauseTime: number = 0
   // 流量任务id
   private trafficJob: number = 0
+  // 卡片/UI 隧道真实状态周期对账定时器
+  private proxySyncTimer: number = -1
   // 通知任务id
   @State noticeJob: number = 0
   private tabList: TabBuild[] = [
@@ -752,6 +754,14 @@ struct Index {
   async aboutToAppear(): Promise<void> {
     hilog.info(0x1000, componentName, `#aboutToAppear executed`)
     this.registerEvent()
+    // 每 3s 向 :vpn 对账一次真实隧道状态（启停进行中内部自动跳过），保证卡片开关与应用内显示收敛一致
+    if (this.proxySyncTimer !== -1) {
+      clearInterval(this.proxySyncTimer)
+    }
+    void ClashViewModel.syncProxyState('Index.aboutToAppear')
+    this.proxySyncTimer = setInterval(() => {
+      void ClashViewModel.syncProxyState('Index.interval')
+    }, 3000)
 
     // 初始化状态栏工具(仅PC设备)
     if (this.windowMode) {
@@ -1054,20 +1064,24 @@ struct Index {
       try {
         const file = fs.openSync(sandUri, fs.OpenMode.READ_ONLY);
         try {
-          console.log('#EditConfigContent.loadConfigContent file fd:', file.fd);
           const stats = fs.statSync(file.path);
           const fileSize = stats.size;
-          console.log('#EditConfigContent.loadConfigContentile fileSize:', fileSize);
-          let buffer = new ArrayBuffer(fileSize);
-          const readOptions: ReadOptions = {
-            offset: 0,
-            length: fileSize
-          };
-          console.log('#EditConfigContent.loadConfigContent readOptions:', JSON.stringify(readOptions));
-          fs.readSync(file.fd, buffer, readOptions);
-          let textDecoder = util.TextDecoder.create("UTF-8", { ignoreBOM: false });
-          this.configStr = textDecoder.decodeToString(new Uint8Array(buffer));
-          console.debug(`读取到的配置内容：${this.configStr}`)
+          if (fileSize <= 0) {
+            this.configStr = ''
+          } else {
+            // 块级作用域限定 ArrayBuffer/Uint8Array 生命周期，解码完即释放引用，缩短双份内存峰值重叠
+            {
+              const buffer = new ArrayBuffer(fileSize);
+              const readOptions: ReadOptions = {
+                offset: 0,
+                length: fileSize
+              };
+              fs.readSync(file.fd, buffer, readOptions);
+              const textDecoder = util.TextDecoder.create("UTF-8", { ignoreBOM: false });
+              this.configStr = textDecoder.decodeToString(new Uint8Array(buffer));
+            }
+            console.info(`读取配置文件成功，大小 ${fileSize} bytes`)
+          }
         } catch (err) {
           console.error(`读取配置文件失败，name: ${err.name} message: ${err.message}`)
         } finally {
@@ -1090,6 +1104,10 @@ struct Index {
 
   aboutToDisappear() {
     hilog.info(0x1000, componentName, `#aboutToDisappear executed`)
+    if (this.proxySyncTimer !== -1) {
+      clearInterval(this.proxySyncTimer)
+      this.proxySyncTimer = -1
+    }
     this.clearPendingLogs()
     clearInterval(this.trafficJob)
     // 统一注销根目录事件
@@ -1334,6 +1352,7 @@ struct Index {
       hilog.info(0xFF00, "TimertestTag", "恢复的时刻： %{public}d", this.theRestoreTime)
     }
     this.proxyEnabled = ClashViewModel.vpnStarted
+    void ClashViewModel.syncProxyState('Index.onPageShow')
     console.log(`HomeCard 前后台状态：${this.isForward}`)
     this.initLanguage()
     hilog.info(0x1000, componentName, `#aboutToAppear#Language 用户选择语言：${this.uiConfig.userLanguage}`)

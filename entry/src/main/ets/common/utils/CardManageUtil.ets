@@ -30,6 +30,10 @@ class CardManager {
   private appConfigKey: string = 'appConfig'
   private clashConfigKey: string = 'clashConfig'
   private proxyEnabledKey: string = 'proxyEnabled'
+  private loadingTimer: number | undefined = undefined
+  private loadingActive: boolean = false
+  /** 卡片 loading 应用侧最长 20s 自动复位，防止冷启动/RPC 超时导致永久转圈 */
+  private readonly loadingTimeoutMs: number = 20000
 
   /** @description 安全读取偏好设置，避免卡片持久化异常影响主进程 */
   private safeGet<T>(key: string, defaultValue: preferences.ValueType): T {
@@ -110,8 +114,18 @@ class CardManager {
     return this.safeGet<boolean>(this.proxyEnabledKey, false)
   }
 
+  private clearLoadingTimer(): void {
+    if (this.loadingTimer !== undefined) {
+      clearTimeout(this.loadingTimer)
+      this.loadingTimer = undefined
+    }
+    this.loadingActive = false
+  }
+
   /** @description 推送代理状态到所有卡片，并持久化供冷启动恢复 */
   pushCartProxyMode(proxyEnabled: boolean, tips: string = '') {
+    // 所有状态推送均会下发 loading:false，同步清理 loading 兜底定时器
+    this.clearLoadingTimer()
     this.safePut(this.proxyEnabledKey, proxyEnabled)
     this.safeFlush()
     // 后台冷启动时 AppStorage 可能尚未初始化，必须回退到持久化配置。
@@ -140,8 +154,18 @@ class CardManager {
     })
   }
   
-  /** @description 推送loading状态到所有卡片 */
+  /** @description 推送loading状态到所有卡片（带 20s 自动超时兜底，避免卡死转圈） */
   pushCartLoading(loading: boolean) {
+    this.clearLoadingTimer()
+    this.loadingActive = loading
+    if (loading) {
+      this.loadingTimer = setTimeout(() => {
+        this.loadingTimer = undefined
+        this.loadingActive = false
+        console.warn('[CardManager] card loading timeout, restoring confirmed proxyEnabled')
+        this.pushCartProxyMode(this.getProxyEnabled())
+      }, this.loadingTimeoutMs)
+    }
     // 创建推送数据
     const data = formBindingData.createFormBindingData({
       loading,

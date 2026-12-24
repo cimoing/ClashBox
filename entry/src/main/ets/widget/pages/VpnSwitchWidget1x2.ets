@@ -9,7 +9,7 @@ const localStorage = new LocalStorage()
  */
 @Entry(localStorage)
 @Component
-struct VpnSwitchWidget2x2 {
+struct VpnSwitchWidget1x2 {
   /** @description 卡片宽度 */
   readonly fullWidthPercent: string = '100%';
   /** @description 卡片高度 */
@@ -82,6 +82,12 @@ struct VpnSwitchWidget2x2 {
   }
 
   private switchVpn() {
+    if (this.loading) {
+      // 卡片沙箱不支持 setTimeout，由应用侧 CardManager 超时定时器与操作完成回调自动清除 loading。
+      // 转圈期间再次点击仅清除本地转圈展示，不重复发送启停消息（若后台操作完成仍会以真实状态推送覆盖）。
+      this.loading = false
+      return
+    }
     ActionUtils.SwitchProxyAction(this, this.proxyEnabled ? ProxyActionType.STOP : ProxyActionType.START,
       this.formId)
     this.loading = true

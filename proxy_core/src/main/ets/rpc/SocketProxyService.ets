@@ -395,6 +395,11 @@ export class SocketProxyService implements IClashManager {
     let json = await this.sendMessageRequest(ClashRpcType.stopClash, [])
     return json as boolean
   }
+  /** 查询 :vpn 进程内真实 TUN 运行状态（轻量 3.5s 超时，供卡片/UI 状态对账使用） */
+  async queryVpnRunning(): Promise<boolean> {
+    const result = await this.sendMessageRequest(ClashRpcType.queryVpnRunning, [])
+    return result === true
+  }
   async reset():Promise<boolean>{
     let json = await this.sendMessageRequest(ClashRpcType.reset, [])
     return json as boolean
@@ -498,6 +503,8 @@ export class SocketProxyService implements IClashManager {
       } else if (method === ClashRpcType.startClash || method === ClashRpcType.stopClash) {
         // 扩展进程内包含旧 TUN 回收、createVpnConnection 与核心 start/stop 往返，给足预算
         rpcTimeout = 25000
+      } else if (method === ClashRpcType.queryVpnRunning) {
+        rpcTimeout = 3500
       } else if (method === ClashRpcType.healthCheck) {
         const kernelTimeout = typeof params[1] === "number" ? params[1] as number : 8000
         rpcTimeout = Math.max(12000, kernelTimeout + 5000)
@@ -510,7 +517,7 @@ export class SocketProxyService implements IClashManager {
       client.on("error", ()=>{
         settleReject("rpc client error")
       })
-      const isBoxControlRpc = method == ClashRpcType.startClash || method == ClashRpcType.stopClash
+      const isBoxControlRpc = method == ClashRpcType.startClash || method == ClashRpcType.stopClash || method == ClashRpcType.queryVpnRunning
       let socketPath = this.context?.filesDir + '/clash_go.sock'
       if (isBoxControlRpc){
         socketPath = this.context?.filesDir + '/ClashBox.sock'

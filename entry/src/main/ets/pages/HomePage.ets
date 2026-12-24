@@ -477,30 +477,26 @@ struct Home {
     }
     this.isSwitching = true
     try {
-      if (!(await this.waitForProxyReady())) {
-        if (this.uiConfig.isVibrate) {
-          customVibrator.vibratorTriggerOfHapticClockTimer()
-        }
-        // 配置页没有数据，或者代理节点未加载
-        Xb_ToastUtil.showToast({message: $r('app.string.start_prompt')})
-        // vpn小钥匙可能卡死，关闭vpn小钥匙
+      // 以 :vpn 真实隧道状态决定开/关（不用乐观翻转后的 proxyEnabled）：
+      // 若卡片正在启动且 TUN 未就绪则加入同一 StartVpn 队列；若已运行则干净停止，绝不因代理组暂未就绪误调 StopVpn 打断启动
+      const running = await ClashViewModel.queryActualRunning()
+      hilog.info(0xA002, this.componentName, `主页按钮点击: running=${running}, local=${ClashViewModel.vpnStarted}`)
+      if (running || ClashViewModel.vpnStarted) {
         await ClashViewModel.StopVpn()
+        this.proxyEnabled = ClashViewModel.vpnStarted
       } else {
-        this.proxyEnabled = !this.proxyEnabled
-        hilog.info(0xA002, this.componentName, `主页按钮点击后 代理启动按钮状态：${this.proxyEnabled}`)
-        if (this.proxyEnabled) {
-          const started = await ClashViewModel.StartVpn()
-          if (!started) {
-            this.proxyEnabled = false
-          }
-        } else {
-          console.log(`Home BackgroundDownService Clash已经停止`)
-          await ClashViewModel.StopVpn()
-        }
-        if (this.uiConfig.isVibrate) {
-          customVibrator.vibratorTriggerOfHapticClockTimer()
-        }
+        const started = await ClashViewModel.StartVpn()
+        this.proxyEnabled = started && ClashViewModel.vpnStarted
+        // 开启成功后后台刷新代理组用于页面展示，不阻塞开关链路
+        void this.waitForProxyReady().catch(() => false)
       }
+      if (this.uiConfig.isVibrate) {
+        customVibrator.vibratorTriggerOfHapticClockTimer()
+      }
+    } catch (e) {
+      console.error(`HomePage switchProxyMode failed: ${(e as Error)?.message ?? String(e)}`)
+      this.proxyEnabled = ClashViewModel.vpnStarted
+      Xb_ToastUtil.showToast({ message: $r('app.string.start_prompt') })
     } finally {
       this.isSwitching = false
     }

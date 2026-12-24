@@ -39,7 +39,9 @@ export enum ClashRpcType{
   SetSystemDns,
   healthCheckAll,
   healthCheckBatch,
-  GetVersion
+  GetVersion,
+  /** 查询 :vpn 扩展进程内真实 TUN 运行状态（走 ClashBox.sock，不下发内核 clash_go.sock） */
+  queryVpnRunning
 }
 
 export interface AccessControl{

@@ -154,20 +154,28 @@ export class ClashViewModel {
       console.error(`[ClashViewModel] toast failed: ${JSON.stringify(e)}`)
     }
   }
-  async init(context: Context, promptAction: PromptAction | undefined) {
-    AppState.globalUA =  "clash.meta/1.19.5"
+  /**
+   * 轻量绑定 context 与 IPC 拒绝自愈回调，可在首次 ChangeCore 之前调用（不依赖数据库/GEO 初始化）。
+   * 幂等：SocketProxyService.init 与 NetworkChangeMonitor.start 均已做幂等保护。
+   */
+  bindSocketContext(context: Context, promptAction?: PromptAction): void {
     this.context = context
     // UI 未就绪（卡片/快捷方式后台冷启动）时不覆盖已初始化的 promptAction，避免 undefined.showToast 崩溃
     if (promptAction) {
       ClashViewModel.promptAction = promptAction
     }
-    await this.profileRepo.init(context)
     if (!this.socketProxy.context) {
       this.socketProxy.init(context)
     }
     this.socketProxy.onConnectionRefused = () => {
       void this.recoverVpnAfterIpcRefuse()
     }
+  }
+
+  async init(context: Context, promptAction: PromptAction | undefined) {
+    AppState.globalUA =  "clash.meta/1.19.5"
+    this.bindSocketContext(context, promptAction)
+    await this.profileRepo.init(context)
     await this.initGeoIp()
   }
 
@@ -176,7 +184,7 @@ export class ClashViewModel {
     if (!this.vpnStarted) {
       return
     }
-    if (this.recoverVpnInFlight || this.restartVpnInFlight) {
+    if (this.recoverVpnInFlight || this.restartVpnInFlight || this.startVpnInFlight || this.stopVpnInFlight) {
       return
     }
     if (this.socketProxy.isInNetworkChangeGrace()) {
@@ -904,6 +912,10 @@ export class ClashViewModel {
 
   /** 内核进程已就绪时直接复用，避免冷启动 onCreate 与 ClashCoreInit 重复 stop/start。 */
   async ensureCoreRunning(coreType: ClashCore | undefined = undefined): Promise<boolean> {
+    // 若 onCreate 或看门狗已有 ChangeCore 在进行中，先等待其落定，避免把“正在拉起”误判为未就绪而重启
+    for (let i = 0; i < 50 && this.changeCoreInFlight; i++) {
+      await sleep(100)
+    }
     if (await this.checkVpnVpnAbility(this.vpnRequestId) && await this.socketProxy.isSocketReady()) {
       console.info(`[ClashLoad] ensureCoreRunning 复用已就绪核心进程 requestId=${this.vpnRequestId}`)
       return true
@@ -955,6 +967,15 @@ export class ClashViewModel {
     if (!this.vpnStarted) {
       return
     }
+    // 避免与用户手动启停或 ChangeCore 重叠；restoreCoreAfterRestart 在 ChangeCore 结束后才进入，不会误拦恢复路径
+    if (this.changeCoreInFlight || this.startVpnInFlight || this.stopVpnInFlight) {
+      console.warn(`ReStartVpn skipped: operation in flight (changeCore=${this.changeCoreInFlight}, start=${!!this.startVpnInFlight}, stop=${!!this.stopVpnInFlight})`)
+      return
+    }
+    if (!force && this.isAutoRecoveryPaused()) {
+      console.warn('ReStartVpn skipped: auto recovery backoff or circuit breaker active')
+      return
+    }
     const now = Date.now()
     if (this.restartVpnInFlight) {
       console.warn('ReStartVpn skipped: already in flight')
@@ -981,7 +1002,21 @@ export class ClashViewModel {
       }
       const restarted = await this.socketProxy.startClash()
       if (!restarted) {
+        this.vpnStarted = false
         console.error('ReStartVpn: startClash 返回失败')
+        cardManager.pushCartProxyMode(false, 'VPN 恢复失败，请重试')
+        EventHub.sendEvent(EventKey.StopedClash)
+      } else {
+        this.vpnStarted = true
+        cardManager.pushCartProxyMode(true)
+        let runTime: number = 0
+        try {
+          runTime = Number(await this.getRuntime())
+        } catch (e) {
+          console.warn(`ReStartVpn getRuntime failed: ${(e as Error)?.message ?? String(e)}`)
+        }
+        this.startProxyTimer(Number.isFinite(runTime) ? runTime : 0)
+        EventHub.sendEvent(EventKey.StartedClash)
       }
       this.socketProxy.clearIpcRefusedCooldown()
       this.socketProxy.active = true
@@ -1058,9 +1093,90 @@ export class ClashViewModel {
 
   private startVpnInFlight: Promise<boolean> | undefined = undefined
   private stopVpnInFlight: Promise<boolean> | undefined = undefined
+  private syncStateInFlight: Promise<boolean> | undefined = undefined
+
+  isVpnStarting(): boolean {
+    return this.startVpnInFlight !== undefined
+  }
+
+  /**
+   * 向 :vpn 扩展查询真实 TUN 运行状态：
+   * - RPC 成功：以返回值为准
+   * - :vpn 未启动/连接被拒（进程已死，TUN 必随 fd 关闭而消失）：返回 false
+   * - 超时等不确定错误：保守沿用本地 vpnStarted，避免误把运行中的隧道刷成关闭
+   */
+  async queryActualRunning(): Promise<boolean> {
+    if (!this.socketProxy.context) {
+      return this.vpnStarted
+    }
+    try {
+      return await this.socketProxy.queryVpnRunning()
+    } catch (e) {
+      const msg = (e as Error)?.message ?? String(e)
+      if (msg.includes('VPN服务未启动') || msg.toLowerCase().includes('connection refused')) {
+        return false
+      }
+      console.warn(`queryActualRunning uncertain err=${msg}, keep local vpnStarted=${this.vpnStarted}`)
+      return this.vpnStarted
+    }
+  }
+
+  /** 状态对账：以 :vpn 真实隧道状态同步 ClashViewModel.vpnStarted、卡片与 UI（并发去重、启停进行中不打扰） */
+  async syncProxyState(caller: string): Promise<boolean> {
+    if (this.syncStateInFlight) {
+      return await this.syncStateInFlight
+    }
+    if (this.startVpnInFlight || this.stopVpnInFlight || !this.socketProxy.context) {
+      return this.vpnStarted
+    }
+    const task = this.doSyncProxyState(caller)
+    this.syncStateInFlight = task
+    try {
+      return await task
+    } finally {
+      if (this.syncStateInFlight === task) {
+        this.syncStateInFlight = undefined
+      }
+    }
+  }
+
+  private async doSyncProxyState(caller: string): Promise<boolean> {
+    const running = await this.queryActualRunning()
+    // 查询期间可能已发起新的启停，进行二次确认避免覆盖操作中的状态
+    if (this.startVpnInFlight || this.stopVpnInFlight) {
+      return this.vpnStarted
+    }
+    const prev = this.vpnStarted
+    this.vpnStarted = running
+    if (prev !== running || running !== cardManager.getProxyEnabled()) {
+      cardManager.pushCartProxyMode(running)
+    }
+    if (prev !== running) {
+      console.info(`[StateSync] ${caller}: vpnStarted ${prev} -> ${running}`)
+      if (running) {
+        void this.getRuntime().then((rt: string | number | boolean | undefined) => {
+          const ts = Number(rt)
+          if (this.vpnStarted && Number.isFinite(ts)) {
+            this.startProxyTimer(ts)
+          }
+        }).catch(() => {})
+      } else {
+        this.proxyStartedTimer.reset()
+      }
+      EventHub.sendEvent(running ? EventKey.StartedClash : EventKey.StopedClash)
+      if (running) {
+        EventHub.sendEvent(EventKey.checkIpInfo)
+      }
+    }
+    return running
+  }
 
   // 启动前要加载配置；并发调用合并为同一次启动，避免 UI 与卡片同时拉起两条 TUN
   async StartVpn(): Promise<boolean>{
+    // 若有停止流程正在收尾，先等其结束再启动，避免 stopClash 与 startClash 交错
+    if (this.stopVpnInFlight) {
+      await this.stopVpnInFlight.catch(() => false)
+    }
     if (this.startVpnInFlight) {
       return await this.startVpnInFlight
     }
@@ -1076,6 +1192,13 @@ export class ClashViewModel {
   }
 
   private async doStartVpn(): Promise<boolean>{
+    // 幂等保护：隧道已在真实运行时直接同步卡片与 UI 返回成功，不销毁重建 TUN
+    if (this.vpnStarted && await this.queryActualRunning()) {
+      this.vpnStarted = true
+      cardManager.pushCartProxyMode(true)
+      EventHub.sendEvent(EventKey.StartedClash)
+      return true
+    }
     const loaded = await this.ensureConfigLoaded('StartVpn')
     if (!loaded) {
       this.vpnStarted = false
@@ -1132,19 +1255,19 @@ export class ClashViewModel {
       console.warn(`StartVpn getRuntime failed: ${(e as Error)?.message ?? String(e)}`)
     }
     hilog.info(0x001, "EntryAbility", "StartVpn时间戳: " + runTime)
-    // 启动前先初始化卡片显示文本
+    // 统一走单例计时器入口（Timer.start 内部先清旧 interval），避免与广播侧双计时器并发刷新
+    this.startProxyTimer(Number(runTime))
+    cardManager.pushCartProxyMode(true)
+    return true
+  }
+
+  /** 启动/重置代理运行时长单例计时器，同时驱动 UI ProxyDuration 与卡片时长 */
+  startProxyTimer(startTime: number): void {
     cardManager.pushCartVpnServiceTime(PROXY_STARTED_DURATION_INIT_VALUE)
-    // 计算时间
-    const vpnServiceStartTime = Number(runTime)
     this.proxyStartedTimer.start((time)=>{
       EventHub.sendEvent(EventKey.ProxyDuration, time)
       cardManager.pushCartVpnServiceTime(number2Time(time))
-    },vpnServiceStartTime)
-
-    // 不再在这里注册 StopedClashEntry 监听：EventHub.on 默认会 off 掉 EntryAbility 的同名监听，
-    // 且 StopVpn 已直接 reset this.proxyStartedTimer。
-    cardManager.pushCartProxyMode(true)
-    return true
+    }, startTime)
   }
   async loadVpnOptions(): Promise<void>{
     // 使用首选项持久化单个节点信息供卡片拉起服务
@@ -1212,6 +1335,13 @@ export class ClashViewModel {
   private async doStopVpn(): Promise<boolean>{
     // 先撤回本地开启意图，防止停止过程中 IPC 异常触发自愈重启
     this.vpnStarted = false
+    // 若卡片/其他入口的启动仍在途，先等其落定（最长 12s 兜底）再下发 stopClash，防止 TUN 在停止后才拉起残留
+    if (this.startVpnInFlight) {
+      await Promise.race([
+        this.startVpnInFlight.catch(() => false),
+        sleep(12000)
+      ])
+    }
     let confirmed = false
     try {
       // 加 12s 本地超时兜底：即使 :vpn 进程异常未回包，UI 开关也不会永久卡住
