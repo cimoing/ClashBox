@@ -106,11 +106,13 @@ export struct FloatBar {
         }
       }
       .transition(customAnimationUtil.isOpacity(this.uiConfig))
-      .padding((this.isRolling && this.uiConfig.isAnimation && this.widthBp < 2) ? 0 :
-        Xb_FloatTabBarPadding(this.widthBp, this.heightBp))
-      .width((!this.isRolling && this.widthBp < 2) ? '100%' : 'auto')
+      // 外框 width/layoutWeight/padding 保持恒定（不随 isRolling 切换，也不传 undefined 以免 ArkUI 忽略复位），
+      // 避免空白处上滑触发折叠再回弹时 Flex 卡在 auto 宽度导致整体宽度收窄、右移。
+      .padding(Xb_FloatTabBarPadding(this.widthBp, this.heightBp))
+      .width(this.widthBp < 2 ? '100%' : 'auto')
       .height(FloatTabBarHeight(this.widthBp, this.heightBp))
-      .layoutWeight((!this.isRolling && this.widthBp < 2) ? 1 : undefined)
+      .layoutWeight(this.widthBp < 2 ? 1 : 0)
+      .flexShrink(0)
       .borderRadius(30)
       // 背景模糊
       .backdropBlur(this.uiConfig.isBlurr ? 30 : 0)

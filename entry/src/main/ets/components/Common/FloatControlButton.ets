@@ -41,6 +41,7 @@ export struct FloatControlButton {
           ? $r('app.color.float_tab_background_blur')
           : $r('app.color.background')
     )
+    .flexShrink(0)
     .onClick(() => {
       // 触发代理启动事件
       EventHub.sendEvent(EventKey.ChangeProxy)

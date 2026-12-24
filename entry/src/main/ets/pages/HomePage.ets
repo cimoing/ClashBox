@@ -101,6 +101,9 @@ struct Home {
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
   // 滚动控制
   private scrollerForScroll: Scroller = new Scroller()
+  /** 内容总高度与视口高度：内容未超出视口时，空白处拖拽只是弹簧过冲，不应触发 isRolling 折叠 */
+  private homeContentHeight: number = 0
+  private homeViewportHeight: number = 0
   private uiContext = this.getUIContext()!
 
   // 代理页分组数据（懒加载）
@@ -239,6 +242,9 @@ struct Home {
             }
             Blank().height(100)
           }
+          .onAreaChange((_oldArea: Area, newArea: Area) => {
+            this.homeContentHeight = Number(newArea.height)
+          })
         }
         .height('100%')
         .width("100%")
@@ -248,15 +254,23 @@ struct Home {
         .enableScrollInteraction(true)
         .padding(this.windowMode ? WindowHomeGridRowPadding(this.widthBp, this.heightBp) : HomeGridRowPadding(this.widthBp, this.heightBp))
         .edgeEffect(this.uiConfig.isAnimation ? EdgeEffect.Spring : null)
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          this.homeViewportHeight = Number(newArea.height)
+        })
         .onScrollFrameBegin((offset: number) => {
-          this.curOffsetRemain += offset
-          if (offset > 0) {
-            this.isRolling = true
-          } else if (offset < 0) {
+          // 仅在内容真正超出视口可滚动时更新折叠态；内容不足一屏时空白上滑只会产生弹簧过冲，忽略并复位
+          if (this.homeContentHeight > this.homeViewportHeight + 1) {
+            this.curOffsetRemain += offset
+            if (offset > 0) {
+              this.isRolling = true
+            } else if (offset < 0) {
+              this.isRolling = false
+              this.curOffsetRemain = 0
+            }
+          } else if (this.isRolling) {
             this.isRolling = false
             this.curOffsetRemain = 0
           }
-          // console.info("offsetRemain:" + offset + '/' +this.curOffsetRemain);
           return { offsetRemain: offset }
         })
         .onDidScroll((xOffset: number, yOffset: number, scrollState: ScrollState): void => {
