@@ -20,6 +20,11 @@ export class Timer {
   }
 
   public start(callback?: (time: number) => void, startTime?: number): void {
+    // 重复 start 先清理旧 interval，防止旧 timerId 被覆盖后无法回收形成多路计时器并跑
+    if (this.timerId !== undefined) {
+      clearInterval(this.timerId)
+      this.timerId = undefined
+    }
     this.callback = callback
     if (startTime) {
       this.startTime = startTime
@@ -30,7 +35,7 @@ export class Timer {
   }
 
   public pause(): void {
-    if (this.timerId) {
+    if (this.timerId !== undefined) {
       this.elapsed = Date.now() - this.startTime
       clearInterval(this.timerId)
       this.timerId = undefined
@@ -50,7 +55,7 @@ export class Timer {
   }
 
   public reset(): void {
-    if (this.timerId) {
+    if (this.timerId !== undefined) {
       clearInterval(this.timerId);
       this.timerId = undefined;
     }

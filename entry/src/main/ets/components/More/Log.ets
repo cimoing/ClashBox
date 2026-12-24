@@ -9,7 +9,6 @@ import { BORDER_RADIUS_20, CONTENT_END_OFFSET_150, LogData,
   NullLogData,
   TAB_CONTENT_TITLE_HEIGHT } from "../../common/entity/Constants"
 import { customAnimationUtil } from "../../common/utils/Animation"
-import { hilog } from "@kit.PerformanceAnalysisKit"
 import { universalSearch } from "../../common/utils/SmartSearchUtil"
 import { NeedClearMoreStack, PageMargin } from "../../common/breakpoint/BreakPoint"
 
@@ -29,9 +28,8 @@ struct Log {
   @StorageLink('uiConfig') uiConfig: UIConfig = new UIConfig()
 
   @Consume('icon_emphasize') icon_emphasize: ResourceColor
-  @Consume @Watch('searchLogs') searchText: string
-  @State lastLogListData: Array<LogData> = []
-  // 数据（数据本体在Index）
+  @Consume searchText: string
+  // 数据（数据本体在Index，只读不写；搜索/排序均派生新数组，禁止回写污染全局 @Provide）
   @Consume logListData: Array<LogData>
 
   // 高度断点
@@ -41,7 +39,7 @@ struct Log {
   @StorageProp('topRectHeight') topRectHeight: number = 0
   @State filterChecked: number = 0
 
-  @Consume @Watch('loglist') isSearching: boolean
+  @Consume isSearching: boolean
   // 临时名称正序变量
   @State theSortNameUp: boolean = false
   @State EnableLogger: boolean = false
@@ -193,50 +191,20 @@ struct Log {
     })
   }
 
-  aboutToAppear(): void {
-    // 缓存日志
-    this.lastLogListData = this.logListData
-  }
-
-  // 日志排序
-  sortedLogs( time: boolean, level:LogLevel){
-    let logs = this.logListData;
-    if (time) {
-      logs = this.logListData.sort((a,b)=> b.logTime - a.logTime)
-    } else {
-      logs = this.logListData.sort((a,b)=> a.logTime - b.logTime)
+  // 派生展示列表：纯函数，不修改 @Consume 源数组；源数组上限已由 Index 保证（3000 条）
+  sortedLogs(time: boolean, level: LogLevel): Array<LogData> {
+    let source: Array<LogData> = this.logListData
+    if (this.isSearching && this.searchText !== '') {
+      source = universalSearch(source, this.searchText, {
+        fields: ['LogDetails']
+      })
     }
-    if(level !== LogLevel.Debug){
-      return logs.filter((l)=> l.logType == level );
+    // slice() 后再 sort，避免原地修改共享的 @Provide logListData
+    const logs = source.slice().sort((a, b) => time ? b.logTime - a.logTime : a.logTime - b.logTime)
+    if (level !== LogLevel.Debug) {
+      return logs.filter((l) => l.logType == level)
     }
-    return logs;
-  }
-
-  loglist() {
-    if (this.isSearching) {
-      if (this.searchText === '') {
-        return
-      }
-    } else {
-    // 如果不在搜索，还原日志列表
-    this.logListData = this.lastLogListData
-    }
-  }
-
- // 日志搜索
- searchLogs(keyword: string) {
-   hilog.info(0xFF00, 'Log', `#smartsearchLogs 搜索文本：${this.searchText}`)
-   keyword = this.searchText
-   if (keyword !== '') {
-     hilog.info(0xFF00, 'Log', `#smartsearchLogs 开始搜索，搜索文本：${this.searchText}`)
-     this.logListData = universalSearch(this.logListData, keyword, {
-       fields: ['LogDetails']
-     })
-   } else {
-     hilog.info(0xFF00, 'Log', `#smartsearchLogs 空搜索文本：${this.searchText}`)
-     // 空文本恢复数据
-     this.logListData = this.lastLogListData
-   }
+    return logs
   }
 
   @Builder

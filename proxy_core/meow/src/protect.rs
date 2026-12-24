@@ -18,8 +18,15 @@ const WAIT: Duration = Duration::from_secs(5);
 static TUN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static NEXT_ID: AtomicI32 = AtomicI32::new(1);
 
+struct SlotState {
+    done: bool,
+    /// set_tun_active(false) 主动取消，与 complete(id) 的正常完成严格区分。
+    /// 防止「停止后立刻重启」把 TUN_ACTIVE 重新置 true 后，被取消的旧请求误判为 protect 成功。
+    cancelled: bool,
+}
+
 struct WaitSlot {
-    done: Mutex<bool>,
+    state: Mutex<SlotState>,
     cv: Condvar,
 }
 
@@ -49,7 +56,10 @@ fn protect_blocking(fd: RawFd) -> io::Result<()> {
         };
         let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
         let slot = Arc::new(WaitSlot {
-            done: Mutex::new(false),
+            state: Mutex::new(SlotState {
+                done: false,
+                cancelled: false,
+            }),
             cv: Condvar::new(),
         });
         {
@@ -61,24 +71,27 @@ fn protect_blocking(fd: RawFd) -> io::Result<()> {
         crate::hilog::info(&format!("protect request id={id} fd={fd}"));
         emit(id, fd);
         let deadline = Instant::now() + WAIT;
-        let mut done = slot.done.lock();
-        while !*done {
+        let mut state = slot.state.lock();
+        while !state.done {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
             }
-            slot.cv.wait_for(&mut done, left);
+            slot.cv.wait_for(&mut state, left);
         }
+        let finished = state.done;
+        let cancelled = state.cancelled;
+        drop(state);
         if let Some(map) = WAITERS.lock().as_mut() {
             map.remove(&id);
         }
-        if *done && TUN_ACTIVE.load(Ordering::SeqCst) {
-            Ok(())
-        } else if *done {
+        if cancelled || !TUN_ACTIVE.load(Ordering::SeqCst) {
             Err(io::Error::new(
                 io::ErrorKind::NotConnected,
                 format!("protect fd {fd} cancelled"),
             ))
+        } else if finished {
+            Ok(())
         } else {
             crate::hilog::error(&format!("protect fd {fd} id={id} timed out"));
             Err(io::Error::new(
@@ -99,7 +112,11 @@ pub fn set_tun_active(active: bool) {
         // TUN restart drop protect frames for the session that just started.
         if let Some(map) = WAITERS.lock().as_mut() {
             for slot in map.values() {
-                *slot.done.lock() = true;
+                {
+                    let mut state = slot.state.lock();
+                    state.done = true;
+                    state.cancelled = true;
+                }
                 slot.cv.notify_all();
             }
             map.clear();
@@ -117,7 +134,12 @@ pub fn complete(id: i32) {
         .as_ref()
         .and_then(|map| map.get(&id).cloned());
     if let Some(slot) = slot {
-        *slot.done.lock() = true;
+        {
+            let mut state = slot.state.lock();
+            if !state.cancelled {
+                state.done = true;
+            }
+        }
         slot.cv.notify_all();
     }
 }

@@ -6,4 +6,6 @@ export interface RpcRequest {
 export interface RpcResult {
   result?: string | number | boolean ;
   error?: string;
+  method?: number;
+  key?: number;
 }

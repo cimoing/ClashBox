@@ -29,7 +29,6 @@ export class SocketProxyService implements IClashManager {
   context?: common.Context
   active: boolean = false
   @Trace offlineTime: number[] = []
-  private textDecoder: util.TextDecoder = new util.TextDecoder()
   private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
   /** 切网宽限期截止时间戳：期间不把 active 打成 false，避免看门狗误重启 */
   private networkChangeGraceUntil: number = 0
@@ -400,7 +399,7 @@ export class SocketProxyService implements IClashManager {
     let json = await this.sendMessageRequest(ClashRpcType.reset, [])
     return json as boolean
   }
-  async ParseMessage(messageBuffer: string, resolve: (s: string| number | boolean | undefined)=>void, reject:  (err: string)=>void){
+  ParseMessage(messageBuffer: string, resolve: (s: string| number | boolean | undefined)=>void, reject:  (err: string)=>void): void {
     try {
       let json = JSON.parse(messageBuffer) as RpcResult
       if (!json.error || json.error == "")
@@ -411,7 +410,7 @@ export class SocketProxyService implements IClashManager {
       }
     } catch (e) {
       console.error("ParseMessage", e, messageBuffer)
-      reject("JSON解码失败: " + JSON.stringify(e))
+      reject("JSON解码失败: " + String(e))
     }
   }
   async sendMessageRequest(
@@ -421,10 +420,13 @@ export class SocketProxyService implements IClashManager {
     console.debug("sendMessageRequest " + method)
 
     return new Promise(async (resolve, reject)=>{
-      let client: socket.LocalSocket = socket.constructLocalSocketInstance();
-      let fullMessage = '';
-      let timeout = true
+      const client: socket.LocalSocket = socket.constructLocalSocketInstance();
+      // 每个 socket 独立的 TextDecoder：stream 模式内部有跨 chunk 状态，不能多 socket 共享
+      const decoder = new util.TextDecoder()
+      let buffer = ''
+      let settled = false
       let timeoutId: number | undefined
+      let quietTimerId: number | undefined
       let closed = false
       const finishClient = () => {
         if (closed) {
@@ -433,22 +435,69 @@ export class SocketProxyService implements IClashManager {
         closed = true
         closeLocalSocket(client)
       }
-      let parseMessage = debounce((message)=>{
-        timeout = false
+      const clearTimers = () => {
         if (timeoutId !== undefined) clearTimeout(timeoutId)
-        this.ParseMessage(message.replaceAll("}EOF","}"), resolve, reject)
-        message = ''
-        fullMessage = ''
+        if (quietTimerId !== undefined) clearTimeout(quietTimerId)
+        timeoutId = undefined
+        quietTimerId = undefined
+      }
+      const settleResolve = (value: string | number | boolean | undefined): void => {
+        if (settled) return
+        settled = true
+        clearTimers()
         finishClient()
-      }, 200)
-      client.on('message', async (value: socket.LocalSocketMessageInfo) => {
-        let chunk = this.textDecoder.decodeToString(new Uint8Array(value.message),  { stream: true })
-        fullMessage += chunk;
-        parseMessage(fullMessage)
+        resolve(value)
+      }
+      const settleReject = (err: string | Error): void => {
+        if (settled) return
+        settled = true
+        clearTimers()
+        finishClient()
+        reject(err)
+      }
+      const handleFrame = (frame: string): void => {
+        this.ParseMessage(frame, (value) => settleResolve(value), (errMsg) => settleReject(errMsg))
+      }
+      const drainFrames = (): void => {
+        let idx = buffer.indexOf("EOF")
+        while (idx >= 0 && !settled) {
+          const frame = buffer.substring(0, idx)
+          buffer = buffer.substring(idx + 3)
+          if (frame.trim() !== '') {
+            handleFrame(frame)
+          }
+          idx = settled ? -1 : buffer.indexOf("EOF")
+        }
+        if (!settled && buffer.trim() !== '') {
+          if (quietTimerId !== undefined) clearTimeout(quietTimerId)
+          // 兼容极少数不带 EOF 的回包：静默 250ms 后确认是完整 JSON 再解析，半包继续等
+          quietTimerId = setTimeout(() => {
+            quietTimerId = undefined
+            if (settled || buffer.trim() === '') return
+            try {
+              const probe = JSON.parse(buffer) as RpcResult
+              if (probe !== null && typeof probe === 'object') {
+                const completeFrame = buffer
+                buffer = ''
+                handleFrame(completeFrame)
+              }
+            } catch (_) {
+              // 仍为不完整 JSON，继续等待至 rpc 超时
+            }
+          }, 250)
+        }
+      }
+      client.on('message', (value: socket.LocalSocketMessageInfo) => {
+        if (settled) return
+        buffer += decoder.decodeToString(new Uint8Array(value.message), { stream: true })
+        drainFrames()
       })
       let rpcTimeout = 10000
       if (method === ClashRpcType.downloadConfig) {
         rpcTimeout = 15000
+      } else if (method === ClashRpcType.startClash || method === ClashRpcType.stopClash) {
+        // 扩展进程内包含旧 TUN 回收、createVpnConnection 与核心 start/stop 往返，给足预算
+        rpcTimeout = 25000
       } else if (method === ClashRpcType.healthCheck) {
         const kernelTimeout = typeof params[1] === "number" ? params[1] as number : 8000
         rpcTimeout = Math.max(12000, kernelTimeout + 5000)
@@ -456,33 +505,29 @@ export class SocketProxyService implements IClashManager {
         rpcTimeout = 60000
       }
       timeoutId = setTimeout(()=>{
-        if (timeout) {
-          timeout = false
-          finishClient()
-          reject("请求超时")
-        }
+        settleReject("请求超时")
       }, rpcTimeout)
       client.on("error", ()=>{
-        if (timeoutId !== undefined) clearTimeout(timeoutId)
-        finishClient()
-        reject("rpc client error")
+        settleReject("rpc client error")
       })
-      // {"proxy-name":"♻️自动选择","timeout":3000}
+      const isBoxControlRpc = method == ClashRpcType.startClash || method == ClashRpcType.stopClash
       let socketPath = this.context?.filesDir + '/clash_go.sock'
-      // || method == ClashRpcType.getRuntime 在clash_go里已实现,
-      if (method == ClashRpcType.startClash || method == ClashRpcType.stopClash){
+      if (isBoxControlRpc){
         socketPath = this.context?.filesDir + '/ClashBox.sock'
       }
       if(! await fileIo.access(socketPath)){
-        finishClient()
-        reject("VPN服务未启动")
+        settleReject("VPN服务未启动")
         return;
       }
-      tryConnect(client, socketPath, 3, 500).then(async ()=>{
+      tryConnect(client, socketPath, 3, 500).then(()=>{
         this.active = true
         this.consecutiveConnectFailures = 0
         this.ipcRecoverNotified = false
-        client.send({ data: JSON.stringify({method, params}) });
+        // ClashBox.sock 走带 EOF 分帧的 ArkTS 服务端；clash_go.sock 发送纯 JSON（Rust 端同时兼容 EOF）
+        const payload = JSON.stringify({method, params}) + (isBoxControlRpc ? "EOF" : "")
+        client.send({ data: payload }).catch((e: Error) => {
+          settleReject(e)
+        });
       }).catch((e:Error)=>{
         this.consecutiveConnectFailures++
         // 切网宽限期内或偶发失败不立刻判死，避免看门狗叠加 TUN 启停竞态
@@ -490,8 +535,7 @@ export class SocketProxyService implements IClashManager {
           this.active = false
         }
         this.notifyConnectionRefused(e)
-        finishClient()
-        reject(e)
+        settleReject(e)
       });
     })
   }
@@ -502,9 +546,17 @@ export class SocketProxyService implements IClashManager {
   ): Promise<() => void> {
     return new Promise(async (resolve, reject)=>{
       let tcp: socket.LocalSocket = socket.constructLocalSocketInstance();
+      const decoder = new util.TextDecoder()
+      let buffer = ''
       tcp.on('message', (value: socket.LocalSocketMessageInfo) => {
-        let dd = this.textDecoder.decodeToString(new Uint8Array(value.message))
-        let list = dd.split("EOF")
+        buffer += decoder.decodeToString(new Uint8Array(value.message), { stream: true })
+        let list = buffer.split("EOF")
+        // 最后一段可能是被拆开的半包，留在 buffer 里拼下一帧
+        buffer = list.pop() ?? ''
+        if (buffer.length > 1024 * 1024) {
+          console.error("callbackRequest frame buffer overflow, reset")
+          buffer = ''
+        }
         for (let index = 0; index < list.length; index++) {
           const element = list[index];
           try {
@@ -513,7 +565,7 @@ export class SocketProxyService implements IClashManager {
               callBack(json.result as string)
             }
           }catch (e) {
-            console.error("log error", e.message, element)
+            console.error("log error", (e as Error)?.message ?? String(e), element)
           }
         }
       })
@@ -646,16 +698,6 @@ function closeLocalSocket(client: socket.LocalSocket | undefined): void {
   setTimeout(() => {
     client.close().catch(() => {})
   }, 50)
-}
-
-function debounce(func:(json: string)=>void, delay =100) {
-  let timer = 0;
-  return (json: string) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      func(json);
-    }, delay);
-  };
 }
 
 export default new SocketProxyService()

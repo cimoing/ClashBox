@@ -275,8 +275,11 @@ struct Index {
   @StorageLink('MoreNavPathStack') morePageInfos: NavPathStack = new NavPathStack()
   // 更多页面数据
   @Provide moreList: moreData[] = ListMoreData()
-  // 日志数据
+  // 日志数据（上限 3000 条，超出淘汰最旧项）
   @Provide logListData: Array<LogData> = []
+  private readonly maxLogCount: number = 3000
+  private pendingLogs: LogData[] = []
+  private logFlushTimer: number | undefined = undefined
   // 更多页标题是否搜索中
   @Provide isSearching: boolean = false
   // 更多页标题是否搜索
@@ -929,14 +932,19 @@ struct Index {
     const appFlowingState = AppStorage.get<AppFlowingState>("appFlowingState") ?? new AppFlowingState()
     // 启动Clash后
     EventHub.on(EventKey.StartedClash, () => {
+      this.proxyEnabled = true
       const job = async () => {
-        const onlyProxy = AppStorage.get<ClashConfig>("clashConfig")?.['only-proxy'] as boolean ?? true
-        hilog.info(0xFF00, "EntryAbilityTestTag", 'onlyProxy: %{public}s', onlyProxy)
-        const now = await ClashViewModel.getTraffic(onlyProxy)
-        const total = await ClashViewModel.getTotalTraffic(onlyProxy)
-        appFlowingState.traffics.enqueue(now)
-        appFlowingState.totalTraffic = total
+        try {
+          const onlyProxy = AppStorage.get<ClashConfig>("clashConfig")?.['only-proxy'] as boolean ?? true
+          const now = await ClashViewModel.getTraffic(onlyProxy)
+          const total = await ClashViewModel.getTotalTraffic(onlyProxy)
+          appFlowingState.traffics.enqueue(now)
+          appFlowingState.totalTraffic = total
+        } catch (e) {
+          console.warn(`traffic poll failed: ${(e as Error)?.message ?? String(e)}`)
+        }
       }
+      clearInterval(this.trafficJob)
       job()
       this.trafficJob = setInterval(job, 1000)
       // TODO 卡片后台启动服务后拉起应用关闭再开启会出现一秒的时间显示错误
@@ -963,6 +971,7 @@ struct Index {
     })
     // 停止Clash后
     EventHub.on(EventKey.StopedClash, () => {
+      this.proxyEnabled = false
       clearInterval(this.trafficJob)
       // 取消通知
       if (this.uiConfig.Enablednotice && this.uiConfig.EnabledPermanentnotice) {
@@ -981,26 +990,14 @@ struct Index {
       this.jumpAccessControl(bundleInfo)
     })
     // 日志启用事件
-    EventHub.on(EventKey.StartLog, async (enable: boolean) => {
+    EventHub.on(EventKey.StartLog, (enable: boolean) => {
       ClashViewModel.startLog(enable, (log) => {
-        this.logListData.push({
-          logType: log.logLevel,
-          logTime: log.time,
-          LogDetails: log.payload,
-          logSkip: log.payload.length > 30
-        })
+        // 与 AppLog 统一遵循 enableLogger 开关：关闭后即使旧 observer 有迟到回调也不再入队
+        this.appendLog(log)
       })
     })
     EventHub.on(EventKey.AppLog, (log: LogInfo) => {
-      if (this.appConfig.enableLogger === false) {
-        return
-      }
-      this.logListData.push({
-        logType: log.logLevel,
-        logTime: log.time,
-        LogDetails: log.payload,
-        logSkip: log.payload.length > 30
-      })
+      this.appendLog(log)
     })
     // 获取代理分组事件
     EventHub.on(EventKey.FetchProxyGroup, async () => {
@@ -1021,6 +1018,7 @@ struct Index {
     })
     // 清理日志事件
     EventHub.on(EventKey.ClearLog, () => {
+      this.clearPendingLogs()
       this.logListData = []
     })
     // 导出日志事件
@@ -1092,6 +1090,8 @@ struct Index {
 
   aboutToDisappear() {
     hilog.info(0x1000, componentName, `#aboutToDisappear executed`)
+    this.clearPendingLogs()
+    clearInterval(this.trafficJob)
     // 统一注销根目录事件
     EventHub.off(EventKey.FetchProfile)
     EventHub.off(EventKey.FetchProxyGroup)
@@ -1231,18 +1231,71 @@ struct Index {
     }, 100);
   }
 
+  private appendLog(log: LogInfo): void {
+    if (this.appConfig.enableLogger === false) {
+      return
+    }
+    const payload = log.payload ?? ''
+    this.pendingLogs.push({
+      logType: log.logLevel,
+      logTime: log.time,
+      LogDetails: payload,
+      logSkip: payload.length > 30
+    })
+    if (this.pendingLogs.length > 1000) {
+      this.pendingLogs = this.pendingLogs.slice(-1000)
+    }
+    if (this.logFlushTimer === undefined) {
+      this.logFlushTimer = setTimeout(() => {
+        this.logFlushTimer = undefined
+        this.flushLogs()
+      }, 200)
+    }
+  }
+
+  private flushLogs(): void {
+    if (this.pendingLogs.length === 0) {
+      return
+    }
+    const batch = this.pendingLogs
+    this.pendingLogs = []
+    if (this.appConfig.enableLogger === false) {
+      return
+    }
+    // 一次性替换数组引用触发响应式更新，并只保留最近 maxLogCount 条
+    this.logListData = [...this.logListData, ...batch].slice(-this.maxLogCount)
+  }
+
+  private clearPendingLogs(): void {
+    this.pendingLogs = []
+    if (this.logFlushTimer !== undefined) {
+      clearTimeout(this.logFlushTimer)
+      this.logFlushTimer = undefined
+    }
+  }
+
   async saveLog(uri: string, logDdata?: LogData): Promise<void> {
+    let file: fs.File | undefined = undefined
     try {
-      const file = fs.openSync(uri, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE);
-      // 生成日志内容
-      const message = logDdata ?
-        [logDdata].map((d) => d.logType + " " + timestampToDateTime(d.logTime * 1000) + "\n" + d.LogDetails)
-          .join("\n") :
-        this.logListData.map((d) => d.logType + " " + timestampToDateTime(d.logTime * 1000) + "\n" + d.LogDetails)
-          .join("\n")
-      // hilog.info(0xFF00, "ExportLog", "保存内容: %{public}s", message)
-      fs.writeSync(file.fd, message);
-      fs.fsync(file.fd);
+      file = fs.openSync(uri, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+      const source = logDdata ? [logDdata] : this.logListData
+      // 分块格式化写入，避免 .map().join() 一次性生成全量大字符串造成内存峰值
+      const chunkSize = 200
+      for (let start = 0; start < source.length; start += chunkSize) {
+        const end = Math.min(source.length, start + chunkSize)
+        let chunk = ''
+        for (let i = start; i < end; i++) {
+          const d = source[i]
+          if (i > start) {
+            chunk += '\n'
+          }
+          chunk += d.logType + ' ' + timestampToDateTime(d.logTime * 1000) + '\n' + d.LogDetails
+        }
+        if (chunk.length > 0) {
+          fs.writeSync(file.fd, chunk)
+        }
+      }
+      await fs.fsync(file.fd);
       this.promptAction.showToast({ message: $r('app.string.saved_download') })
     } catch (e) {
       try {
@@ -1254,6 +1307,14 @@ struct Index {
         console.error(`showToast failed: ${JSON.stringify(toastErr)}`)
       }
       hilog.info(0xFF00, "ExportLog", "Err: %{public}s", e.message)
+    } finally {
+      if (file !== undefined) {
+        try {
+          fs.closeSync(file.fd)
+        } catch (closeErr) {
+          console.warn(`saveLog close failed: ${String(closeErr)}`)
+        }
+      }
     }
   }
 

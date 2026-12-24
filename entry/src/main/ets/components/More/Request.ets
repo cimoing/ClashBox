@@ -1,7 +1,6 @@
 import { BreakpointState } from "../../common/breakpoint/breakpointsystem"
 import { BORDER_RADIUS_20, CONTENT_END_OFFSET_150, TAB_CONTENT_TITLE_HEIGHT } from "../../common/entity/Constants"
 import { MoreTop } from "./MoreTopBuilder"
-import { hilog } from "@kit.PerformanceAnalysisKit"
 import { convertTime, timestampToDateTime } from "../../common/utils/TimeConvertUtil"
 import { Nothing } from "../Common/Common"
 import { AppConfig, UIConfig } from "../../entryability/AppState"
@@ -43,65 +42,85 @@ struct RequestPage {
   @Consume @Watch('RequestList') isSearching: boolean
   @Consume @Watch('searchRequest') searchText: string
 
+  private fetchInFlight: boolean = false
+
   async aboutToAppear(): Promise<void> {
     this.requestListData.empty()
     if (this.appConfig.enableRequest) {
       this.getRequest()
+    }
+    this.restartPolling()
+  }
+
+  aboutToDisappear(): void {
+    this.stopPolling()
+    this.requestListData.empty()
+  }
+
+  private stopPolling(): void {
+    if (this.intervalId !== 0) {
+      clearInterval(this.intervalId)
+      this.intervalId = 0
+    }
+  }
+
+  /** 统一先 clear 再 set，且搜索态与未启用态不启动后台轮询 */
+  private restartPolling(): void {
+    this.stopPolling()
+    if (this.appConfig.enableRequest && !this.isSearching) {
       this.intervalId = setInterval(() => {
         this.getRequest()
       }, 9000)
     }
-  }
-
-  aboutToDisappear(): void {
-    clearInterval(this.intervalId)
-    this.requestListData.empty()
   }
 
   RequestList() {
     if (this.isSearching) {
       // 暂停计时任务
-      clearInterval(this.intervalId)
+      this.stopPolling()
     } else {
       // 如果不在搜索，还原请求列表并恢复计时任务
       this.requestListData.restoreData()
-      this.intervalId = setInterval(() => {
-        this.getRequest()
-      }, 9000)
+      this.restartPolling()
     }
   }
 
   // 请求搜索
   searchRequest(keyword: string) {
-    hilog.info(0xFF00, 'Request', `#smartsearchRequest 搜索文本：${this.searchText}`)
     keyword = this.searchText
     if (keyword !== '') {
-      hilog.info(0xFF00, 'Request', `#smartsearchRequest 开始搜索，搜索文本：${this.searchText}`)
       // 搜索
       this.requestListData.searchData(keyword)
     } else {
-      hilog.info(0xFF00, 'Request', `#smartsearchRequest 空搜索文本：${this.searchText}`)
       // 空文本还原请求列表并恢复计时任务
       this.requestListData.restoreData()
-      this.intervalId = setInterval(() => {
-        this.getRequest()
-      }, 9000)
+      this.restartPolling()
     }
   }
 
   async getRequest() {
-    let requestLatestListData = await ClashViewModel.getRequestList()
+    if (this.fetchInFlight) {
+      return
+    }
+    this.fetchInFlight = true
+    try {
+      const requestLatestListData = (await ClashViewModel.getRequestList()) ?? []
 
-    // 合并后去重
-    const merged = [...requestLatestListData, ...this.requestListData.getTotslData()]
-    const uniqueMap = new Map<string, ConnectionInfo>()
-    merged.forEach(item => {
-      uniqueMap.set(`${item.id}${item.start}`, item)
-    })
+      // 合并后去重，上限与内核 MAX_REQUESTS(1000) 对齐，不再只增不减
+      const merged = [...requestLatestListData, ...this.requestListData.getTotslData()]
+      const uniqueMap = new Map<string, ConnectionInfo>()
+      merged.forEach(item => {
+        uniqueMap.set(`${item.id}${item.start}`, item)
+      })
 
-    // 转换为数组并按时间排序
-    const RequestListData = Array.from(uniqueMap.values()).reverse()
-    this.requestListData.pushData(RequestListData)
+      const reversed = Array.from(uniqueMap.values()).reverse()
+      const capped = reversed.length > 1000 ? reversed.slice(0, 1000) : reversed
+      this.requestListData.pushData(capped)
+    } catch (e) {
+      console.warn(`getRequest failed: ${(e as Error)?.message ?? String(e)}`)
+    } finally {
+      this.fetchInFlight = false
+    }
   }
 
   build() {
@@ -122,13 +141,11 @@ struct RequestPage {
                 this.appConfig.enableRequest = !this.appConfig.enableRequest
                 // this.needSearch = this.appConfig.enableRequest
                 if (!this.appConfig.enableRequest) {
-                  clearInterval(this.intervalId)
+                  this.stopPolling()
                   this.requestListData.clear()
                 } else {
                   this.getRequest()
-                  this.intervalId = setInterval(() => {
-                    this.getRequest()
-                  }, 9000)
+                  this.restartPolling()
                 }
               })
             }

@@ -10,6 +10,7 @@ use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 #[derive(Deserialize)]
 struct RpcRequest {
@@ -48,19 +49,46 @@ fn serve(path: &str) {
     }
 }
 
+const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(15);
+
 fn handle(mut stream: UnixStream) {
-    let mut buf = vec![0u8; 1024 * 64];
-    let n = match stream.read(&mut buf) {
-        Ok(0) | Err(_) => return,
-        Ok(n) => n,
-    };
-    let req: RpcRequest = match serde_json::from_slice(&buf[..n]) {
-        Ok(req) => req,
-        Err(err) => {
-            let _ = write_result(&mut stream, 0, 0, "", &err.to_string());
+    // LocalSocket 可能拆包/粘包，单次 read 也不保证读满 64KB；循环读到完整 JSON 或 EOF 分隔符。
+    stream
+        .set_read_timeout(Some(REQUEST_READ_TIMEOUT))
+        .ok();
+    let mut buf: Vec<u8> = Vec::with_capacity(8192);
+    let mut chunk = [0u8; 64 * 1024];
+    let req: RpcRequest = loop {
+        // 优先按纯 JSON 解析（兼容不含 EOF 的客户端），再尝试剥离末尾 EOF 分隔符；
+        // 只在错误为 is_eof()（数据尚未收齐）时继续读，避免字符串内容里含 "EOF" 被误截断。
+        let trimmed_end = buf
+            .iter()
+            .rposition(|b| !b.is_ascii_whitespace())
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        let trimmed = &buf[..trimmed_end];
+        let candidate: &[u8] = trimmed.strip_suffix(b"EOF").unwrap_or(trimmed);
+        match serde_json::from_slice::<RpcRequest>(candidate) {
+            Ok(req) => break req,
+            Err(err) if !err.is_eof() => {
+                let _ = write_result(&mut stream, 0, 0, "", &err.to_string());
+                return;
+            }
+            Err(_) => {}
+        }
+        let n = match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.len() > MAX_REQUEST_BYTES {
+            let _ = write_result(&mut stream, 0, 0, "", "request too large");
             return;
         }
     };
+    // 后续长连接（startClash 收关闭信号 / observe_logs 推流）不能带读超时，否则空闲 15s 会误断开。
+    stream.set_read_timeout(None).ok();
     match req.method {
         13 => start_clash(stream, req),
         23 => observe_logs(stream, req),
@@ -102,8 +130,11 @@ fn start_clash(mut stream: UnixStream, req: RpcRequest) {
             protect::set_tun_active(true);
             engine::mark_started();
             crate::hilog::info(&format!("startClash ok fd={fd}"));
-            // Go 的 StartClash 不回空成功包。这条 socket 随后只推 protect 帧，
-            // 空 result 会被 VPN 侧当成 protect 消息解析失败。
+            // 明确回 startClash 成功确认帧，与 protect 帧共用同一把 writer 锁，避免字节流交错。
+            // 帧带 method 字段，ArkTS 侧据此与 protect 推送帧（只有 result/error）区分。
+            if let Some(conn) = writer.lock().as_mut() {
+                let _ = write_result(conn, req.key, req.method, "ok", "");
+            }
         }
         Err(err) => {
             protect::set_tun_active(false);

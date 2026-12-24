@@ -2,6 +2,8 @@ import { ConnectionInfo } from "proxy_core"
 import { universalSearch } from "../utils/SmartSearchUtil"
 import { BaseDataSource } from "./BaseDataSource"
 
+const MAX_LIST_ITEMS: number = 1000
+
 /**
  * 连接数据源
  */
@@ -28,10 +30,11 @@ export class ConnectItemDataSource extends BaseDataSource<ConnectionInfo> {
   }
 
   public pushData(data: ConnectionInfo[]): void {
-    this.dataArray = data
+    const capped = data.length > MAX_LIST_ITEMS ? data.slice(0, MAX_LIST_ITEMS) : data
+    this.dataArray = capped
     // 缓存数组
     this.lastDataArray = this.dataArray
-    this.notifyDataAdd(this.dataArray.length - 1)
+    this.notifyDataReload()
   }
 
   public searchData(keyword: string) {
@@ -43,10 +46,12 @@ export class ConnectItemDataSource extends BaseDataSource<ConnectionInfo> {
       ],
       matchMode: 'all'
     })
+    this.notifyDataReload()
   }
 
   public restoreData() {
     this.dataArray = this.lastDataArray
+    this.notifyDataReload()
   }
 
   // 删除全部数据
@@ -57,6 +62,7 @@ export class ConnectItemDataSource extends BaseDataSource<ConnectionInfo> {
 
   public empty(): void {
     this.dataArray = []
+    this.lastDataArray = []
   }
   public refresh(): void {
     this.notifyDataReload()

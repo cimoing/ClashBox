@@ -65,6 +65,8 @@ export abstract class CommonVpnService{
     }
   }
   abstract onRemoteMessageRequest(client: socket.LocalSocketConnection, message: socket.LocalSocketMessageInfo): Promise<void>
+  /** 客户端断开时清理按连接缓存的半包缓冲 */
+  onClientClosed(clientId: number): void {}
   abstract init()
   async getTunFd(config: VpnConfig): Promise<number> {
     let tunFd = -1

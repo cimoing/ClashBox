@@ -74,69 +74,85 @@ struct Connect {
     this.connectListData.empty()
     if (this.appConfig.enableConnect) {
       this.getConnections()
-      this.intervalId = setInterval(() => {
-        this.getConnections()
-      }, 9000)
     } else {
       console.log("getConnections 未启用" )
     }
+    this.restartPolling()
   }
 
   aboutToDisappear(): void {
-    clearInterval(this.intervalId)
+    this.stopPolling()
     this.connectListData.empty()
+  }
+
+  private stopPolling(): void {
+    if (this.intervalId !== 0) {
+      clearInterval(this.intervalId)
+      this.intervalId = 0
+    }
+  }
+
+  /** 所有恢复轮询入口统一走这里：先 clear 再 set，杜绝多路 setInterval 并跑 */
+  private restartPolling(): void {
+    this.stopPolling()
+    if (this.appConfig.enableConnect && !this.isSearching) {
+      this.intervalId = setInterval(() => {
+        this.getConnections()
+      }, 9000)
+    }
   }
 
   ConnectList() {
     if (this.isSearching) {
       // 暂停计时任务
-      clearInterval(this.intervalId)
+      this.stopPolling()
     } else {
       // 如果不在搜索，还原请求列表并恢复计时任务
       this.connectListData.restoreData()
-      this.intervalId = setInterval(() => {
-        this.getConnections()
-      }, 9000)
+      this.restartPolling()
     }
   }
 
   // 请求搜索
   searchConnect(keyword: string) {
-    hilog.info(0xFF00, 'Request', `#smartsearchRequest 搜索文本：${this.searchText}`)
     keyword = this.searchText
     if (keyword !== '') {
-      hilog.info(0xFF00, 'Request', `#smartsearchRequest 开始搜索，搜索文本：${this.searchText}`)
       // 搜索
       this.connectListData.searchData(keyword)
     } else {
-      hilog.info(0xFF00, 'Request', `#smartsearchRequest 空搜索文本：${this.searchText}`)
       // 空文本还原请求列表并恢复计时任务
       this.connectListData.restoreData()
-      this.intervalId = setInterval(() => {
-        this.getConnections()
-      }, 9000)
+      this.restartPolling()
     }
   }
 
-  async getConnections() {
-    let result = await ClashViewModel.getConnections()
-    console.log("#getConnections result ", JSON.stringify(result))
-    // 合并后去重
-    const merged = [...result, ...this.connectListData.getTotslData()]
-    const uniqueMap = new Map<string, ConnectionInfo>()
-    merged.forEach(item => {
-      uniqueMap.set(`${item.id}${item.start}`, item)
-    })
+  private fetchInFlight: boolean = false
 
-    // 转换为数组并按时间排序
-    const ConnectListData = Array.from(uniqueMap.values()).sort((a, b) => {
-      return new Date(b.start).getTime() - new Date(a.start).getTime()
-    })
-    this.connectListData.pushData(ConnectListData)
-    // console.log("#getConnections result 长度", result.length)
-    // console.log("#getConnections connectListData 原长度", this.connectListData.length)
-    // console.log("#getConnections 合并后去重前长度", merged.length)
-    // console.log("#getConnections 去重后长度", uniqueMap.size)
+  async getConnections() {
+    if (this.fetchInFlight) {
+      return
+    }
+    this.fetchInFlight = true
+    try {
+      const result = (await ClashViewModel.getConnections()) ?? []
+      // 合并后去重（去掉全量 JSON.stringify 打印，避免每 9s 制造大字符串与日志洪峰）
+      const merged = [...result, ...this.connectListData.getTotslData()]
+      const uniqueMap = new Map<string, ConnectionInfo>()
+      merged.forEach(item => {
+        uniqueMap.set(`${item.id}${item.start}`, item)
+      })
+
+      // 转换为数组并按时间排序，且与内核一样最多保留 1000 条，淘汰内核已丢弃的旧记录
+      const sorted = Array.from(uniqueMap.values()).sort((a, b) => {
+        return new Date(b.start).getTime() - new Date(a.start).getTime()
+      })
+      const capped = sorted.length > 1000 ? sorted.slice(0, 1000) : sorted
+      this.connectListData.pushData(capped)
+    } catch (e) {
+      console.warn(`getConnections failed: ${(e as Error)?.message ?? String(e)}`)
+    } finally {
+      this.fetchInFlight = false
+    }
   }
 
   async getPackageIcon(connection: ConnectionInfo)  {
@@ -160,13 +176,11 @@ struct Connect {
                 this.appConfig.enableConnect = !this.appConfig.enableConnect
                 // this.needSearch = this.appConfig.enableConnect
                 if (!this.appConfig.enableConnect) {
-                  clearInterval(this.intervalId)
+                  this.stopPolling()
                   this.connectListData.clear()
                 } else {
                   this.getConnections()
-                  this.intervalId = setInterval(() => {
-                    this.getConnections()
-                  }, 9000)
+                  this.restartPolling()
                 }
               })
             }

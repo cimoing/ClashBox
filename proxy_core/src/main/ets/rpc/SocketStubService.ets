@@ -33,11 +33,14 @@ export class SocketStubService {
       this.server.on('connect', (client: socket.LocalSocketConnection) => {
           this.clientPool.set(client.clientId, client);
           client.on("message", (value: socket.LocalSocketMessageInfo) => {
-            this.vpnService.onRemoteMessageRequest(client, value)
+            this.vpnService.onRemoteMessageRequest(client, value).catch((e: Error) => {
+              console.error(`SocketStubService onRemoteMessageRequest failed: ${e?.message ?? String(e)}`)
+            })
           })
           client.on('close', () => {
             client.off("message")
             client.off("close")
+            this.vpnService.onClientClosed(client.clientId)
             this.clientPool.delete(client.clientId);
           });
       })
@@ -88,6 +91,7 @@ export class SocketStubService {
   async destroy(){
     try {
       this.clientPool.forEach((client) => {
+        this.vpnService.onClientClosed(client.clientId)
         try {
           client.off("message")
         } catch (_) {}

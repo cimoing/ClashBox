@@ -41,59 +41,142 @@ export { AccessControl, Fd, VpnOptions, ParseProxyGroup } from './VpnIpcShared';
 const PROTECT_GO_WAIT_MS = 5000
 /** 仅用于决定是否发起新的 protect 重试 */
 const PROTECT_RETRY_BUDGET_MS = 4000
-/** 等待进行中的 protect 结束，留出余量避免踩到 Go 超时后的 fd 复用窗口 */
+/** 等待进行中的 protect 结束，留出余量避免踩到内核 5s 等待窗口 */
 const PROTECT_SETTLE_WAIT_MS = 4800
+/** 请求/回包统一以 EOF 作为帧分隔符 */
+const EOF_DELIMITER = "EOF"
+/** 单条入站 RPC 最大字符数，超出即丢弃残包防止内存膨胀 */
+const MAX_RPC_BUFFER_LEN = 1024 * 1024
+/** 等待 clash_go.sock 回 startClash 确认的上限 */
+const START_CLASH_ACK_TIMEOUT_MS = 15000
+/** protect 全局最大并发与排队上限（防止 UDP 突发打满 Promise/IPC） */
+const MAX_PROTECT_CONCURRENCY = 32
+const MAX_PROTECT_QUEUE = 512
+
+interface ClientRequestSession {
+  buffer: string
+  decoder: util.TextDecoder
+}
+
+interface ProtectTask {
+  id: number
+  value: number
+  startedAt: number
+  generation: number
+}
 
 export class MeowVpnService extends CommonVpnService {
   vpnConnection: vpnExtension.VpnConnection | undefined
   public configPath: string = ""
   protectSocketPath: string = ""
   private clashSocket: socket.LocalSocket | undefined
-  private textDecoder: util.TextDecoder = new util.TextDecoder()
+  private requestSessions: Map<number, ClientRequestSession> = new Map()
+  private protectQueue: ProtectTask[] = []
+  private protectActive: number = 0
+  private protectGeneration: number = 0
   private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
   /** VPN 刚拉起时系统会连发 netAvailable，这时还没有业务连接可关 */
   private ignoreStartupNetworkChange: boolean = false
 
+  override onClientClosed(clientId: number): void {
+    this.requestSessions.delete(clientId)
+  }
+
   override async onRemoteMessageRequest(client: socket.LocalSocketConnection, message: socket.LocalSocketMessageInfo): Promise<void> {
-    let request = JSON.parse(this.textDecoder.decodeToString(new Uint8Array(message.message))) as RpcRequest
-    let code = request.method
-    let params = request.params
+    // 同步完成「解码 + 切帧 + 更新 session.buffer」，本段不跨 await，因此同一 client 并发回调不会交错改缓冲。
+    let session = this.requestSessions.get(client.clientId)
+    if (session === undefined) {
+      session = { buffer: '', decoder: new util.TextDecoder() }
+      this.requestSessions.set(client.clientId, session)
+    }
+    session.buffer += session.decoder.decodeToString(new Uint8Array(message.message), { stream: true })
+
+    const frames: string[] = []
+    let delimiterIdx = session.buffer.indexOf(EOF_DELIMITER)
+    while (delimiterIdx >= 0) {
+      const frame = session.buffer.substring(0, delimiterIdx).trim()
+      session.buffer = session.buffer.substring(delimiterIdx + EOF_DELIMITER.length)
+      if (frame !== '') {
+        frames.push(frame)
+      }
+      delimiterIdx = session.buffer.indexOf(EOF_DELIMITER)
+    }
+
+    if (session.buffer.length > MAX_RPC_BUFFER_LEN) {
+      console.error(`ClashVPN rpc buffer overflow from client=${client.clientId}, dropping`)
+      session.buffer = ''
+    } else if (frames.length === 0 && session.buffer.trim() !== '') {
+      // 兼容不带 EOF 的旧客户端：整段已是完整 JSON 时立即派发；否则视为半包留给下一 chunk。
+      try {
+        const probe = JSON.parse(session.buffer) as RpcRequest
+        if (probe && typeof probe.method === 'number') {
+          frames.push(session.buffer)
+          session.buffer = ''
+        }
+      } catch (_) {
+        // 半包，等待后续数据
+      }
+    }
+    if (session.buffer === '') {
+      // 完整请求已切走，及时释放会话，避免短连接残留堆积
+      this.requestSessions.delete(client.clientId)
+    }
+
+    for (const frame of frames) {
+      await this.handleRpcFrame(client, frame)
+    }
+  }
+
+  /** 单帧处理保证不向外抛错，避免 SocketStubService 侧未捕获异常把 :vpn 进程打挂 */
+  private async handleRpcFrame(client: socket.LocalSocketConnection, frame: string): Promise<void> {
+    let code: number = -1
     try {
-      let result = await this.onRemoteMessage(code, params)
-      this.sendClient(client, JSON.stringify({ result: result, error: undefined }))
+      const request = JSON.parse(frame) as RpcRequest
+      if (!request || typeof request.method !== 'number') {
+        throw new Error('invalid rpc request: missing numeric method')
+      }
+      code = request.method
+      const result = await this.onRemoteMessage(code, request.params ?? [])
+      await this.sendClient(client, JSON.stringify({ result: result, error: undefined }))
     } catch (e) {
-      console.error(`socket stub ${code} result: `, e.message ?? e, e.stack)
-      this.sendClient(client, JSON.stringify({ error: e.message ?? e }))
+      const err = e as Error
+      const message = err?.message ?? String(e)
+      console.error(`socket stub ${code} failed: ${message}`)
+      try {
+        await this.sendClient(client, JSON.stringify({ error: message }))
+      } catch (sendErr) {
+        console.warn(`socket stub reply error failed: ${(sendErr as Error)?.message ?? String(sendErr)}`)
+      }
     }
   }
   /** 防止多次调用 stopVpn 导致 stopTun 重复执行 */
   private isStopped: boolean = false
 
-  onRemoteMessage(code: number, data: (string | number | boolean)[]): Promise<string | number | boolean> {
-    // 根据code处理客户端的请求
-    return new Promise(async (resolve, reject) => {
-      switch (code) {
-        case ClashRpcType.startClash: {
-          startListener()
-          this.startVpn().then((r) => {
-            resolve(r)
-          }).catch((e: Error) => {
-            reject(e)
-          })
-          break;
+  async onRemoteMessage(code: number, data: (string | number | boolean)[]): Promise<string | number | boolean> {
+    switch (code) {
+      case ClashRpcType.startClash: {
+        startListener()
+        const ok = await this.startVpn()
+        if (!ok) {
+          // 启动失败立即停掉已拉起的 listener，避免无 TUN 空转
+          try {
+            stopListener()
+          } catch (e) {
+            console.warn(`stopListener after failed start failed: ${(e as Error)?.message ?? String(e)}`)
+          }
         }
-        case ClashRpcType.stopClash: {
-          // ★ 先停止 tun 再停止 listener，防止 Go 内部清理和 stopTun() 竞争导致 NULL 指针崩溃
-          this.stopVpn()
-          stopListener()
-          resolve(true)
-          break;
-        }
-        default: {
-          resolve("不支持当前操作")
-        }
+        return ok
       }
-    })
+      case ClashRpcType.stopClash: {
+        // ★ 先停止 tun 再停止 listener；全部同步完成后才 resolve，UI await 回包即可确认 TUN 已拆除
+        this.stopVpn()
+        stopListener()
+        return true
+      }
+      default: {
+        return "不支持当前操作"
+      }
+    }
   }
 
   ParseConfig(): VpnConfig {
@@ -184,12 +267,19 @@ export class MeowVpnService extends CommonVpnService {
       tunFd = await super.getTunFd(config)
       if (tunFd > -1) {
         this.ignoreStartupNetworkChange = true
-        this.startClash(tunFd)
-        this.startNetworkMonitor()
+        // 等核心在 clash_go.sock 回 startClash 确认帧后才算启动成功，失败立即回滚 TUN 与 vpnConnection
+        const coreStarted = await this.startClash(tunFd)
+        if (coreStarted) {
+          this.startNetworkMonitor()
+          return true
+        }
+        this.stopVpn()
+        return false
       }
-      return tunFd > -1;
+      return false
     } catch (error) {
       console.error("ClashVPN  error ", error)
+      this.stopVpn()
       return false
     }
   }
@@ -229,79 +319,202 @@ export class MeowVpnService extends CommonVpnService {
     }
   }
 
-  startClash(tunFd: number) {
+  /**
+   * 向 clash_go.sock 发起 startClash 并等待核心确认：
+   * - 收到带 method 的 RPC 回包且无 error → resolve(true)
+   * - 收到 error 帧 / connect 失败 / socket 断开 / 超时 → reject（由 startVpn 统一回滚）
+   * 确认后该 socket 继续常驻接收 protect 帧，按 EOF 跨 chunk 拼帧，半包不丢。
+   */
+  startClash(tunFd: number): Promise<boolean> {
     closeVpnLocalSocket(this.clashSocket)
-    let tcp: socket.LocalSocket = socket.constructLocalSocketInstance();
+    const tcp: socket.LocalSocket = socket.constructLocalSocketInstance()
     this.clashSocket = tcp
-    tcp.on('message', (value: socket.LocalSocketMessageInfo) => {
-      let dd = this.textDecoder.decodeToString(new Uint8Array(value.message))
-      let list = dd.split("EOF")
-      for (let index = 0; index < list.length; index++) {
-        const element = list[index];
-        // 每个 fd 独立异步处理：Go 侧每个出站 socket 都等待 protect 完成（最长 5s），
-        // 串行 await 会让前一个 protect 阻塞后续 fd，后台 JS 线程受限时更易超时
-        // → socket 未保护 → 流量回环进 TUN → DNS 全断。
-        this.handleProtectMessage(element)
+    const decoder = new util.TextDecoder()
+    const sessionGeneration = this.protectGeneration
+    let buffer = ''
+
+    return new Promise<boolean>((resolve, reject) => {
+      let ackSettled = false
+      const timeoutId = setTimeout(() => {
+        if (!ackSettled) {
+          ackSettled = true
+          reject(new Error(`startClash ack timeout (${START_CLASH_ACK_TIMEOUT_MS}ms)`))
+        }
+      }, START_CLASH_ACK_TIMEOUT_MS)
+
+      const failStart = (err: Error): void => {
+        if (!ackSettled) {
+          ackSettled = true
+          clearTimeout(timeoutId)
+          reject(err)
+        }
       }
-    })
-    const socketPath = this.context?.filesDir + '/clash_go.sock'
-    console.info("ClashVPN connect start", tunFd)
-    tcp.connect({ address: { address: socketPath }, timeout: 1000 }).then(() => {
-      console.info("ClashVPN connect ok", tunFd)
-      tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) });
-    }).catch((e: Error) => {
-      console.error("ClashVPN  error ", e.message, e)
+
+      tcp.on('message', (value: socket.LocalSocketMessageInfo) => {
+        buffer += decoder.decodeToString(new Uint8Array(value.message), { stream: true })
+        if (buffer.length > MAX_RPC_BUFFER_LEN) {
+          console.error("ClashVPN clash_go.sock frame buffer overflow, reset")
+          buffer = ''
+          return
+        }
+        let idx = buffer.indexOf(EOF_DELIMITER)
+        while (idx >= 0) {
+          const frame = buffer.substring(0, idx)
+          buffer = buffer.substring(idx + EOF_DELIMITER.length)
+          if (frame.trim() !== '') {
+            this.handleClashFrame(frame, sessionGeneration, ackSettled,
+              () => {
+                if (!ackSettled) {
+                  ackSettled = true
+                  clearTimeout(timeoutId)
+                  resolve(true)
+                }
+              }, failStart)
+          }
+          idx = buffer.indexOf(EOF_DELIMITER)
+        }
+      })
+      tcp.on('error', (e: Error) => {
+        const msg = e?.message ?? 'clash socket error'
+        if (!ackSettled) {
+          failStart(new Error(msg))
+        } else {
+          console.warn(`ClashVPN clash socket error after start: ${msg}`)
+        }
+      })
+      tcp.on('close', () => {
+        failStart(new Error('clash socket closed before startClash ack'))
+      })
+
+      const socketPath = (this.context?.filesDir ?? '') + '/clash_go.sock'
+      console.info("ClashVPN connect start", tunFd)
+      tcp.connect({ address: { address: socketPath }, timeout: 3000 }).then(() => {
+        if (this.clashSocket !== tcp) {
+          closeVpnLocalSocket(tcp)
+          failStart(new Error('clash socket superseded'))
+          return
+        }
+        console.info("ClashVPN connect ok", tunFd)
+        tcp.send({ data: JSON.stringify({ method: ClashRpcType.startClash, params: [tunFd] }) }).catch((e: Error) => {
+          failStart(new Error(e?.message ?? 'startClash send failed'))
+        })
+      }).catch((e: Error) => {
+        console.error("ClashVPN connect failed ", e?.message ?? e)
+        failStart(new Error(e?.message ?? 'startClash connect failed'))
+      })
     })
   }
 
-  /**
-   * 单个 protect 消息的异步处理：解析 fd → protect（带重试）→ setFdMap。
-   * 每个 fd 独立执行，互不阻塞。protect 失败会导致该出站 fd 未绕过 TUN → 流量回环 → 直连断网。
-   */
-  private handleProtectMessage(element: string): void {
-    if (element == "") return
+  private handleClashFrame(
+    frame: string,
+    generation: number,
+    ackSettled: boolean,
+    onAckOk: () => void,
+    onAckError: (err: Error) => void
+  ): void {
     try {
-      let json = JSON.parse(element) as RpcResult
-      // startClash 成功回包的 result 是空串。它和 protect 帧走同一条 socket，
-      // 不能再按 fd JSON 解析，否则会报 Empty Text，并掩盖真正的 protect 失败。
-      if (json.result == undefined || json.result == null || json.result == "") {
-        if (json.error != undefined && json.error != "") {
-          console.error("ClashVPN startClash failed", json.error)
-        }
-        return
-      }
-      let fd = JSON.parse(json.result as string) as Fd
-      if (fd == undefined || fd.id == undefined || fd.value == undefined) {
-        console.warn("ClashVPN ignore non-protect frame", element)
-        return
-      }
-      const startedAt = Date.now()
-      console.info("ClashVPN protect request id=" + fd.id + " fd=" + fd.value)
-      this.protectWithRetry(fd.value, 4, startedAt).then(() => {
-        // 超过 Go 5s 等待后再 setFdMap 可能打到已复用的 fd
-        if (Date.now() - startedAt >= PROTECT_GO_WAIT_MS) {
-          console.warn("ClashVPN protect succeeded after Go wait window, skip setFdMap id=" + fd.id)
+      const json = JSON.parse(frame) as RpcResult
+      // RPC 命令回包带 method 字段；protect 推送帧只有 result/error。
+      if (typeof json.method === 'number') {
+        if (ackSettled) {
           return
         }
-        setFdMap(fd.id)
-        console.info("ClashVPN protect ok id=" + fd.id + " fd=" + fd.value)
-      }).catch((protectErr: Error) => {
-        // 失败不关闭 Go 仍持有的 fd，也不 setFdMap 伪装 protect 成功。
-        // Go 侧等待超时后仍可能继续拨号；根治需内核在超时后放弃该次连接。
-        console.error("ClashVPN protect failed after retry, skip setFdMap for fd.id=" + fd.id, protectErr.message, element)
-      })
+        if (json.error !== undefined && json.error !== '') {
+          console.error("ClashVPN startClash failed", json.error)
+          onAckError(new Error(json.error))
+        } else {
+          onAckOk()
+        }
+        return
+      }
+      if (json.result === undefined || json.result === null || json.result === "") {
+        if (!ackSettled && json.error !== undefined && json.error !== '') {
+          console.error("ClashVPN startClash failed (legacy frame)", json.error)
+          onAckError(new Error(json.error))
+        }
+        return
+      }
+      const fd = JSON.parse(json.result as string) as Fd
+      if (fd == undefined || typeof fd.id !== 'number' || typeof fd.value !== 'number') {
+        console.warn("ClashVPN ignore non-protect frame", frame)
+        return
+      }
+      if (this.isStopped || generation !== this.protectGeneration) {
+        return
+      }
+      const task: ProtectTask = {
+        id: fd.id,
+        value: fd.value,
+        startedAt: Date.now(),
+        generation: generation
+      }
+      this.scheduleProtect(task)
     } catch (e) {
-      console.error("ClashVPN message parse error", (e as Error).message, element)
+      console.error("ClashVPN message parse error", (e as Error)?.message ?? String(e), frame)
+    }
+  }
+
+  /** 并发上限内立即执行，超出的进入有界队列；超过内核 5s 窗口的排队任务直接淘汰 */
+  private scheduleProtect(task: ProtectTask): void {
+    if (this.protectActive < MAX_PROTECT_CONCURRENCY) {
+      this.runProtectTask(task)
+      return
+    }
+    if (this.protectQueue.length >= MAX_PROTECT_QUEUE) {
+      console.error(`ClashVPN protect queue full (${MAX_PROTECT_QUEUE}), drop id=${task.id} fd=${task.value}`)
+      return
+    }
+    this.protectQueue.push(task)
+  }
+
+  private runProtectTask(task: ProtectTask): void {
+    this.protectActive++
+    this.protectWithRetry(task.value, 4, task.startedAt).then(() => {
+      if (this.isStopped || task.generation !== this.protectGeneration) {
+        return
+      }
+      // 超过内核 5s 等待后不再 complete，防止迟到信号落到别的连接上
+      if (Date.now() - task.startedAt >= PROTECT_GO_WAIT_MS) {
+        console.warn("ClashVPN protect succeeded after kernel wait window, skip setFdMap id=" + task.id)
+        return
+      }
+      setFdMap(task.id)
+      console.info("ClashVPN protect ok id=" + task.id + " fd=" + task.value)
+    }).catch((protectErr: Error) => {
+      // 失败不关闭内核仍持有的 fd，也不 setFdMap 伪装成功；内核侧超时/取消会返回 Err 中止拨号。
+      console.error("ClashVPN protect failed after retry, skip setFdMap for fd.id=" + task.id,
+        protectErr?.message ?? String(protectErr))
+    }).finally(() => {
+      this.protectActive--
+      this.drainProtectQueue()
+    })
+  }
+
+  private drainProtectQueue(): void {
+    while (this.protectActive < MAX_PROTECT_CONCURRENCY && this.protectQueue.length > 0) {
+      const next = this.protectQueue.shift() as ProtectTask
+      if (this.isStopped || next.generation !== this.protectGeneration ||
+        Date.now() - next.startedAt >= PROTECT_GO_WAIT_MS) {
+        continue
+      }
+      this.runProtectTask(next)
     }
   }
 
   stopVpn() {
     if (this.isStopped) return
     this.isStopped = true
+    // 代次递增使在途/排队的 protect 完成后不再 setFdMap 到新会话
+    this.protectGeneration++
+    this.protectQueue = []
     this.networkMonitor.stop()
     closeVpnLocalSocket(this.clashSocket)
     this.clashSocket = undefined
-    stopTun()
+    try {
+      stopTun()
+    } catch (e) {
+      console.warn(`ClashVPN stopTun failed: ${(e as Error)?.message ?? String(e)}`)
+    }
     super.stopVpn()
   }
 
