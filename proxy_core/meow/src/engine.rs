@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -635,7 +636,36 @@ pub fn providers_json() -> String {
 }
 
 pub fn update_system_dns(list: &str) {
-    tracing::info!("system dns updated: {list}");
+    let mut servers = Vec::new();
+    for part in list.split(|c| c == ',' || c == ';' || c == ' ') {
+        let token = part.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Ok(addr) = token.parse::<SocketAddr>() {
+            servers.push(addr);
+            continue;
+        }
+        if let Ok(ip) = token.parse::<IpAddr>() {
+            servers.push(SocketAddr::new(ip, 53));
+        }
+    }
+    if servers.is_empty() {
+        // 读不到系统 DNS 时回到平台发现，避免继续使用上一张网的解析器。
+        meow_dns::update_system_nameservers(None);
+        crate::hilog::info("system dns cleared, fallback to platform discovery");
+    } else {
+        let rendered = servers
+            .iter()
+            .map(|server| server.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        meow_dns::update_system_nameservers(Some(servers));
+        crate::hilog::info(&format!("system dns updated: {rendered}"));
+    }
+    if let Some(tunnel) = tunnel() {
+        tunnel.resolver().clear_cache();
+    }
 }
 
 pub fn force_gc() {

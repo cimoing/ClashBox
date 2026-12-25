@@ -56,7 +56,8 @@ export class SocketStubService {
       }
       this.lockVpn(requestId)
     } catch (e) {
-      Logger.error('SocketStub', "socket failure", e.message)
+      const message = (e as Error)?.message ?? String(e)
+      Logger.error('SocketStub', `socket failure ${message}`)
       // 启动失败也清理残留文件, 避免下一次 startService 同样被旧文件阻塞
       if (this.isCurrentOwner()) {
         await this.removeIfExists(this.vpnService.context.filesDir + '/ClashBox.sock')
@@ -64,12 +65,17 @@ export class SocketStubService {
         await this.removeIfExists(this.vpnService.context.filesDir + '/vpn_ipc.lock')
         await this.removeIfExists(this.vpnService.context.filesDir + '/vpn_ipc.owner')
       }
+      throw e as Error
     }
   }
   lockVpn(local: number) {
     let lockPath = this.vpnService.context.filesDir + '/vpn_ipc.lock';
     let encoder = new util.TextEncoder()
     writeFile(lockPath, encoder.encodeInto(local + ""))
+    const written = this.readIdSync(lockPath)
+    if (written !== String(local)) {
+      throw new Error(`vpn_ipc.lock 写入失败 requestId=${local} actual=${written}`)
+    }
   }
   private writeOwner(local: number) {
     let ownerPath = this.vpnService.context.filesDir + '/vpn_ipc.owner';
