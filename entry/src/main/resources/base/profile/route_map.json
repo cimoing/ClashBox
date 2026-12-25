@@ -1,6 +1,38 @@
 {
   "routerMap": [
     {
+      "name": "home",
+      "pageSourceFile": "src/main/ets/pages/PcRoutePages.ets",
+      "buildFunction": "PcHomeBuilder",
+      "data": {
+        "description": "窗口模式 -> 主页"
+      }
+    },
+    {
+      "name": "node",
+      "pageSourceFile": "src/main/ets/pages/PcRoutePages.ets",
+      "buildFunction": "PcProxyBuilder",
+      "data": {
+        "description": "窗口模式 -> 代理"
+      }
+    },
+    {
+      "name": "config",
+      "pageSourceFile": "src/main/ets/pages/PcRoutePages.ets",
+      "buildFunction": "PcConfigurationBuilder",
+      "data": {
+        "description": "窗口模式 -> 配置"
+      }
+    },
+    {
+      "name": "settings",
+      "pageSourceFile": "src/main/ets/pages/PcRoutePages.ets",
+      "buildFunction": "PcSettingsBuilder",
+      "data": {
+        "description": "窗口模式 -> 设置"
+      }
+    },
+    {
       "name": "ImportConfigFromURL",
       "pageSourceFile": "src/main/ets/components/Configuration/ImportConfigFromURL.ets",
       "buildFunction": "ImportConfigFromURLBuilder",

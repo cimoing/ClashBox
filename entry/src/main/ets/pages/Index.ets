@@ -760,9 +760,13 @@ struct Index {
     if (this.proxySyncTimer !== -1) {
       clearInterval(this.proxySyncTimer)
     }
-    void ClashViewModel.syncProxyState('Index.aboutToAppear')
+    void ClashViewModel.syncProxyState('Index.aboutToAppear').then((running: boolean) => {
+      this.proxyEnabled = running
+    })
     this.proxySyncTimer = setInterval(() => {
-      void ClashViewModel.syncProxyState('Index.interval')
+      void ClashViewModel.syncProxyState('Index.interval').then((running: boolean) => {
+        this.proxyEnabled = running
+      })
     }, 3000)
 
     // 初始化状态栏工具(仅PC设备)
@@ -1143,6 +1147,7 @@ struct Index {
     EventHub.off(EventKey.AppLog)
     EventHub.off(EventKey.LoadConfigStr)
     EventHub.off(EventKey.SwitchButtonPosition)
+    EventHub.off(EventKey.ProxyDuration)
   }
 
   // 更新后强化赋值一次
@@ -1354,7 +1359,9 @@ struct Index {
       hilog.info(0xFF00, "TimertestTag", "恢复的时刻： %{public}d", this.theRestoreTime)
     }
     this.proxyEnabled = ClashViewModel.vpnStarted
-    void ClashViewModel.syncProxyState('Index.onPageShow')
+    void ClashViewModel.syncProxyState('Index.onPageShow').then((running: boolean) => {
+      this.proxyEnabled = running
+    })
     console.log(`HomeCard 前后台状态：${this.isForward}`)
     this.initLanguage()
     hilog.info(0x1000, componentName, `#aboutToAppear#Language 用户选择语言：${this.uiConfig.userLanguage}`)

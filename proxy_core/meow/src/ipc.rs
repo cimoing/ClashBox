@@ -228,7 +228,7 @@ fn dispatch(req: &RpcRequest) -> (String, String) {
         },
         26 => engine::runtime_ms(),
         27 => engine::config_inited().to_string(),
-        28 => String::new(), // SetNetInterfaces
+        28 => String::new(), // SetNetInterfaces：邻居表仅旧内核进程匹配使用，切网 DNS 由 updateDns 负责
         29 => match download(&param_str(req, 0), &param_str(req, 1), &param_str(req, 2)) {
             Ok(meta) => meta,
             Err(err) => return (String::new(), err),

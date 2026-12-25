@@ -92,7 +92,7 @@ class CardManager {
         this.safePut(this.formIdKey, list)
         this.safeFlush()
       }
-      // 注册时立即同步真实状态，避免新卡片使用默认的关闭/规则状态。
+      // 先推持久化快照，随后由 EntryAbility 立刻向 :vpn 对账，避免新卡片停在旧开关。
       this.pushCartProxyMode(this.getProxyEnabled())
     }
   }

@@ -846,6 +846,10 @@ export class ClashViewModel {
       Logger.warn('ClashViewModel', `[ClashLoad] ChangeCore skipped: already in flight auto=${auto}`)
       return false
     }
+    // UI Ability 被回收再拉起时 :vpn 往往还在跑。先按锁文件和双套接字复用，避免改写 requestId 后把存活隧道停掉。
+    if (!restart && await this.adoptExistingCore()) {
+      return true
+    }
     if (auto) {
       if (Date.now() < this.nextAutoChangeCoreAt) {
         Logger.warn('ClashViewModel', `[ClashLoad] ChangeCore skipped: backoff until ${this.nextAutoChangeCoreAt}, failures=${this.changeCoreFailures}`)
@@ -864,12 +868,11 @@ export class ClashViewModel {
     this.socketProxy.beginCoreRestart()
     try {
       // 自动恢复前再探一次：active=false 可能只是上一轮死亡留下的失败计数，进程其实已恢复可连
-      if (auto && restart && await this.waitForCoreAlive(3000)) {
+      if (auto && restart && await this.waitForCoreAlive(3000) && await this.adoptExistingCore()) {
         Logger.info('ClashViewModel', '[ClashLoad] ChangeCore auto skipped: core still reachable')
         this.changeCoreFailures = 0
         this.nextAutoChangeCoreAt = 0
         this.autoChangeCoreAlerted = false
-        this.socketProxy.markCoreRecovered()
         return true
       }
       const result = await this.changeCoreOnce(coreType, restart)
@@ -919,6 +922,10 @@ export class ClashViewModel {
     } catch (e) {
       // 不再 killAllProcesses：杀掉主进程会触发冷启动再拉核心，放大崩溃风暴；交给退避重试。
       Logger.error('ClashViewModel', `ClashViewModel.ChangeCore 启动 VPN 扩展失败: ${String((e as Error)?.message || String(e))}`)
+      // 扩展已在运行时 start 会失败；若旧进程仍可连，收回旧 requestId，避免后续 ensureCoreRunning 误重启。
+      if (!restart && await this.adoptExistingCore()) {
+        return true
+      }
       return false
     }
     // 用实际就绪信号替代固定 600ms 睡眠：vpn_ipc.lock 写入本次 requestId 且 IPC 可连即返回。
@@ -932,10 +939,44 @@ export class ClashViewModel {
       }
       await sleep(100)
     }
-    if (!result && restart) {
-      Logger.error('ClashViewModel', `[ClashLoad] ChangeCore 就绪超时 requestId=${requestId}`)
+    if (!result) {
+      Logger.error('ClashViewModel', `[ClashLoad] ChangeCore 就绪超时 requestId=${requestId} restart=${restart}`)
+      if (!restart && await this.adoptExistingCore()) {
+        return true
+      }
     }
     return result
+  }
+
+  /**
+   * 读取仍有效的 vpn_ipc.lock，并在双套接字可连时接管该 requestId。
+   * UI 进程重建后内存里的 vpnRequestId 会丢失，不能再用 0 去对锁。
+   */
+  private async adoptExistingCore(): Promise<boolean> {
+    if (this.context && !this.socketProxy.context) {
+      this.socketProxy.init(this.context)
+    }
+    const lockPath = this.context?.filesDir + '/vpn_ipc.lock'
+    try {
+      if (!await fs.access(lockPath, fs.AccessModeType.EXIST)) {
+        return false
+      }
+      const lockId = (await readText(lockPath)).trim()
+      const parsed = Number(lockId)
+      if (lockId.length === 0 || !Number.isFinite(parsed) || parsed <= 0) {
+        return false
+      }
+      if (!await this.socketProxy.isCoreAlive()) {
+        return false
+      }
+      this.vpnRequestId = parsed
+      this.socketProxy.markCoreRecovered()
+      Logger.info('ClashViewModel', `[ClashLoad] 复用已就绪核心进程 requestId=${parsed}`)
+      return true
+    } catch (e) {
+      Logger.warn('ClashViewModel', `[ClashLoad] 复用核心进程失败: ${(e as Error)?.message ?? String(e)}`)
+      return false
+    }
   }
 
   /** 内核进程已就绪时直接复用，避免冷启动 onCreate 与 ClashCoreInit 重复 stop/start。 */
@@ -943,6 +984,9 @@ export class ClashViewModel {
     // 若 onCreate 或看门狗已有 ChangeCore 在进行中，先等待其落定，避免把“正在拉起”误判为未就绪而重启
     for (let i = 0; i < 50 && this.changeCoreInFlight; i++) {
       await sleep(100)
+    }
+    if (await this.adoptExistingCore()) {
+      return true
     }
     if (await this.checkVpnVpnAbility(this.vpnRequestId) && await this.socketProxy.isCoreAlive()) {
       Logger.info('ClashViewModel', `[ClashLoad] ensureCoreRunning 复用已就绪核心进程 requestId=${this.vpnRequestId}`)
@@ -1013,6 +1057,10 @@ export class ClashViewModel {
       Logger.warn('ClashViewModel', `ReStartVpn skipped: operation in flight (changeCore=${this.changeCoreInFlight}, start=${!!this.startVpnInFlight}, stop=${!!this.stopVpnInFlight})`)
       return
     }
+    if (!this.vpnDesired) {
+      Logger.warn('ClashViewModel', 'ReStartVpn skipped: user already requested stop')
+      return
+    }
     if (!force && this.isAutoRecoveryPaused()) {
       Logger.warn('ClashViewModel', 'ReStartVpn skipped: auto recovery backoff or circuit breaker active')
       return
@@ -1043,11 +1091,29 @@ export class ClashViewModel {
         Logger.warn('ClashViewModel', `ReStartVpn stopClash: ${(e as Error).message}`)
       }
       const restarted = await this.socketProxy.startClash()
+      // 恢复过程中用户可能已经关闭；停止意图优先，不能把隧道重新标成开启
+      if (!this.vpnDesired || this.stopVpnInFlight) {
+        Logger.warn('ClashViewModel', 'ReStartVpn aborted: stop requested during restart')
+        try {
+          await this.socketProxy.stopClash()
+        } catch (e) {
+          Logger.warn('ClashViewModel', `ReStartVpn abort stopClash: ${(e as Error).message}`)
+        }
+        this.vpnStarted = false
+        this.vpnDesired = false
+        this.proxyStartedTimer.reset()
+        cardManager.pushCartProxyMode(false)
+        EventHub.sendEvent(EventKey.StopedClash)
+        EventHub.sendEvent(EventKey.StopedClashEntry)
+        return
+      }
       if (!restarted) {
         this.vpnStarted = false
         Logger.error('ClashViewModel', 'ReStartVpn: startClash 返回失败')
+        this.proxyStartedTimer.reset()
         cardManager.pushCartProxyMode(false, 'VPN 恢复失败，请重试')
         EventHub.sendEvent(EventKey.StopedClash)
+        EventHub.sendEvent(EventKey.StopedClashEntry)
       } else {
         this.vpnStarted = true
         this.vpnDesired = true
@@ -1281,10 +1347,11 @@ export class ClashViewModel {
     }
     this.beginVpnSwitch()
     try {
-      // 若有停止流程正在收尾，先等其结束再启动，避免 stopClash 与 startClash 交错
+      // 若有停止/恢复/切核正在收尾，先等其结束再启动，避免 stopClash 与 startClash 交错
       if (this.stopVpnInFlight) {
         await this.stopVpnInFlight.catch(() => false)
       }
+      await this.waitForRestartAndCoreIdle()
       if (this.startVpnInFlight) {
         return await this.startVpnInFlight
       }
@@ -1452,8 +1519,16 @@ export class ClashViewModel {
     }
   }
 
+  private async waitForRestartAndCoreIdle(timeoutMs: number = 12000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline &&
+      (this.restartVpnInFlight || this.recoverVpnInFlight || this.changeCoreInFlight)) {
+      await sleep(50)
+    }
+  }
+
   private async doStopVpn(): Promise<boolean>{
-    // 先撤回本地开启意图，防止停止过程中 IPC 异常触发自愈重启
+    // 先撤回本地开启意图，防止停止过程中 IPC 异常或进行中的恢复把隧道重新拉起
     this.vpnStarted = false
     this.vpnDesired = false
     // 若卡片/其他入口的启动仍在途，先等其落定（最长 12s 兜底）再下发 stopClash，防止 TUN 在停止后才拉起残留
@@ -1463,22 +1538,34 @@ export class ClashViewModel {
         sleep(12000)
       ])
     }
+    await this.waitForRestartAndCoreIdle()
     let confirmed = false
     try {
-      // 加 12s 本地超时兜底：即使 :vpn 进程异常未回包，UI 开关也不会永久卡住
+      // 与 stopClash RPC 预算对齐：即使 :vpn 进程异常未回包，UI 开关也不会永久卡住
       const stopTask = this.socketProxy.stopClash()
       stopTask.catch(() => {})
       confirmed = await Promise.race([
         stopTask,
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000))
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 25000))
       ])
       if (!confirmed) {
-        Logger.warn('ClashViewModel', 'StopVpn stopClash 超时未确认，已按本地关闭流程收尾')
+        Logger.warn('ClashViewModel', 'StopVpn stopClash 超时未确认，改为查询真实隧道状态')
       }
     } catch (e) {
       Logger.warn('ClashViewModel', `StopVpn stopClash 异常: ${(e as Error)?.message ?? String(e)}`)
     }
-    // 等 :vpn 侧 stopTun + vpnConnection.destroy 完成（或超时兜底）后再查询出口 IP
+    if (!confirmed) {
+      const stillRunning = await this.queryActualRunning()
+      if (stillRunning) {
+        // 超时后隧道仍在跑，不能先把开关刷成关闭，否则对账会再次打开
+        this.vpnStarted = true
+        this.vpnDesired = true
+        cardManager.pushCartProxyMode(true, 'VPN 关闭未确认，请重试')
+        EventHub.sendEvent(EventKey.StartedClash)
+        return false
+      }
+    }
+    // 等 :vpn 侧 stopTun + vpnConnection.destroy 完成（或确认已停）后再查询出口 IP
     EventHub.sendEvent(EventKey.StopedClash)
     EventHub.sendEvent(EventKey.StopedClashEntry)
     EventHub.sendEvent(EventKey.checkIpInfo)
