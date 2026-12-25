@@ -353,9 +353,8 @@ export class MeowVpnService extends CommonVpnService {
     }
     try {
       const dnsList = await NetworkChangeMonitor.readSystemDnsList()
-      if (dnsList.length > 0) {
-        updateDns(dnsList)
-      }
+      // 空列表也要下发：内核会回到平台发现，避免继续使用上一张网的解析器
+      updateDns(dnsList)
     } catch (e) {
       Logger.warn('ClashVPN', `ClashVPN updateDns on net change failed: ${(e as Error).message}`)
     }
