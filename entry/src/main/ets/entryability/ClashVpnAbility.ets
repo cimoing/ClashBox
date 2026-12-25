@@ -19,6 +19,12 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
       Logger.info('ClashBox', "启用核心 meow-rs 成功");
     } catch (e) {
       Logger.error('ClashBox', `启用VPN失败 ${(e as Error)?.message ?? String(e)} ${(e as Error)?.stack ?? ''}`);
+      // 启动失败后结束扩展，避免半启动实例占着 Ability，下一次 start 被系统直接拒绝
+      try {
+        await this.context.terminateSelf()
+      } catch (terminateError) {
+        Logger.error('ClashBox', `启用VPN失败后结束扩展失败 ${(terminateError as Error)?.message ?? String(terminateError)}`)
+      }
     }
   }
   onDestroy(){

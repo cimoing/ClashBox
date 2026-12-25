@@ -65,7 +65,10 @@ export class SocketStubService {
         await this.removeIfExists(this.vpnService.context.filesDir + '/vpn_ipc.lock')
         await this.removeIfExists(this.vpnService.context.filesDir + '/vpn_ipc.owner')
       }
-      throw e as Error
+      if (e instanceof Error) {
+        throw e
+      }
+      throw new Error(message)
     }
   }
   lockVpn(local: number) {
