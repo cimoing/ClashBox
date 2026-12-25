@@ -57,6 +57,8 @@ export default class EntryAbility extends UIAbility {
   private cardDelayTimer: number = -1
   /** @description 核心存活看门狗定时器，onDestroy 时必须清理，避免 Ability 重建后叠加多路重启 */
   private coreWatchdogTimer: number = -1
+  /** 看门狗探测/恢复尚未结束时禁止下一轮重入，避免 1s 间隔叠加重启 */
+  private coreWatchdogBusy: boolean = false
   private subscriber: commonEventManager.CommonEventSubscriber | null = null;
   private commonEventSubscribed: boolean = false;
   private destroyed: boolean = false;
@@ -526,29 +528,49 @@ export default class EntryAbility extends UIAbility {
     // 监测vpn服务是否被回收，并且重新启动。
     // 切网宽限期内跳过：网络切换会导致瞬时 RPC 失败，整段重启易触发 TUN/IPC 竞态崩溃。
     this.coreWatchdogTimer = setInterval(async () => {
+      if (this.coreWatchdogBusy) {
+        return
+      }
       if (ClashViewModel.socketProxy.isInNetworkChangeGrace()) {
         return
       }
       if (ClashViewModel.isRestartingVpn() || ClashViewModel.isAutoRecoveryPaused()) {
         return
       }
-      if (!ClashViewModel.socketProxy.active) {
+      this.coreWatchdogBusy = true
+      try {
+        if (this.isChangeCore) {
+          this.isChangeCore = false
+        }
+        const coreAlive = await ClashViewModel.socketProxy.isCoreAlive()
+        if (coreAlive) {
+          ClashViewModel.confirmCoreDeathAfterProbe(true)
+          if (!ClashViewModel.socketProxy.active) {
+            ClashViewModel.socketProxy.acknowledgeCoreAlive()
+          }
+          return
+        }
+        // 宽限期内单次失败继续等；连续失败达到阈值才结束宽限并恢复
+        if (!ClashViewModel.confirmCoreDeathAfterProbe(false)) {
+          return
+        }
+        if (ClashViewModel.socketProxy.isInCoreRestartGrace()) {
+          ClashViewModel.socketProxy.endCoreRestartGrace()
+        }
         ClashViewModel.socketProxy.active = true;
         const offlineCount = ClashViewModel.socketProxy.recordOffline();
         Xb_ToastUtil.showToast({
           message: `核心恢复中(${offlineCount})...`
         });
-        // let clashCore = AppStorage.get<AppConfig>("appConfig")?.clashCore;
-        if (!this.isChangeCore) {
-          const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
-          let result = await ClashViewModel.ChangeCore(recoverCore, true, true);
-          if (result) {
-            // 新进程 currentConfig 为空：无论 VPN 是否开启都要重新加载配置
-            await ClashViewModel.restoreCoreAfterRestart('核心恢复');
-          }
-        } else {
-          this.isChangeCore = false
+        const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
+        let result = await ClashViewModel.ChangeCore(recoverCore, true, true);
+        if (result) {
+          ClashViewModel.confirmCoreDeathAfterProbe(true)
+          // 新进程 currentConfig 为空：无论 VPN 是否开启都要重新加载配置
+          await ClashViewModel.restoreCoreAfterRestart('核心恢复');
         }
+      } finally {
+        this.coreWatchdogBusy = false
       }
     }, 1000);
     EventHub.sendEvent(EventKey.checkIpInfo);

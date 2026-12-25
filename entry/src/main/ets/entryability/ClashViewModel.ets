@@ -23,6 +23,7 @@ import { readText } from "proxy_core/src/main/ets/fileUtils";
 import { AccessControl, HealthCheckResult, VpnRawOptions } from "proxy_core/src/main/ets/rpc/IClashManager";
 import { url, util } from "@kit.ArkTS";
 import { cardManager } from "../common/utils/CardManageUtil";
+import { shouldClearVpnDesired, shouldConfirmCoreDeath, shouldRestoreTun } from "proxy_core/src/main/ets/rpc/CoreRecoveryPolicy";
 import { PROXY_STARTED_DURATION_INIT_VALUE } from "../common/entity/Constants";
 import { Timer } from "../common/utils/HHmmssTimer";
 import { number2Time } from "../common/utils/TimeConvertUtil";
@@ -180,25 +181,38 @@ export class ClashViewModel {
     await this.initGeoIp()
   }
 
-  /** IPC 连续 Connection refused 时重建 VPN；ChangeCore 与 ReStartVpn 共用进行中标志 */
+  /** IPC 连续 Connection refused 时重建核心；VPN 未开启时也要拉起进程，TUN 仍按 vpnDesired 决定 */
   async recoverVpnAfterIpcRefuse() {
-    if (!this.vpnStarted) {
-      return
-    }
-    if (this.recoverVpnInFlight || this.restartVpnInFlight || this.startVpnInFlight || this.stopVpnInFlight) {
+    if (this.recoverVpnInFlight || this.restartVpnInFlight || this.startVpnInFlight || this.stopVpnInFlight ||
+      this.changeCoreInFlight) {
       return
     }
     if (this.socketProxy.isInNetworkChangeGrace()) {
       return
     }
-    // 连续拒绝已确认核心不可用，立即恢复；叠加重启由进行中标志拦住
     this.recoverVpnInFlight = true
-    Logger.warn('ClashViewModel', 'ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
-    this.socketProxy.recordOffline()
     try {
+      // 控制通道和内核 IPC 都可连才视为误判，避免 ClashBox.sock 单独挂掉时跳过重建
+      if (await this.waitForCoreAlive(2000)) {
+        this.socketProxy.acknowledgeCoreAlive()
+        Logger.info('ClashViewModel', 'ClashViewModel recoverVpnAfterIpcRefuse: core still reachable, skip rebuild')
+        return
+      }
+      // 宽限期内再给一次短探测，避免启动抖动被当成二次死亡
+      if (this.socketProxy.isInCoreRestartGrace() && await this.waitForCoreAlive(1000)) {
+        this.socketProxy.acknowledgeCoreAlive()
+        return
+      }
+      if (this.socketProxy.isInCoreRestartGrace()) {
+        this.socketProxy.endCoreRestartGrace()
+      }
+      // 连续拒绝且复探仍失败，才记离线并重建；叠加重启由进行中标志拦住
+      Logger.warn('ClashViewModel', 'ClashViewModel recoverVpnAfterIpcRefuse: rebuilding VPN after IPC refused')
+      this.socketProxy.recordOffline()
       const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
       const result = await this.ChangeCore(recoverCore, true, true)
       if (result) {
+        this.confirmCoreDeathAfterProbe(true)
         await this.restoreCoreAfterRestart('IPC恢复')
       }
     } finally {
@@ -847,17 +861,29 @@ export class ClashViewModel {
       }
     }
     this.changeCoreInFlight = true
+    this.socketProxy.beginCoreRestart()
     try {
+      // 自动恢复前再探一次：active=false 可能只是上一轮死亡留下的失败计数，进程其实已恢复可连
+      if (auto && restart && await this.waitForCoreAlive(3000)) {
+        Logger.info('ClashViewModel', '[ClashLoad] ChangeCore auto skipped: core still reachable')
+        this.changeCoreFailures = 0
+        this.nextAutoChangeCoreAt = 0
+        this.autoChangeCoreAlerted = false
+        this.socketProxy.markCoreRecovered()
+        return true
+      }
       const result = await this.changeCoreOnce(coreType, restart)
       if (result) {
         this.changeCoreFailures = 0
         this.nextAutoChangeCoreAt = 0
         this.autoChangeCoreAlerted = false
-        this.socketProxy.active = true
-        // 仅在真正恢复成功后解除 IPC 快速失败冷却
-        this.socketProxy.clearIpcRefusedCooldown()
+        this.socketProxy.markCoreRecovered()
       } else {
         this.recordAutoChangeCoreFailure()
+        this.socketProxy.active = false
+        // 失败后保留到退避结束的宽限，避免半启动进程被下一轮立刻 stop/start
+        const remainMs = Math.max(2000, this.nextAutoChangeCoreAt - Date.now())
+        this.socketProxy.beginCoreRestart(remainMs)
         this.socketProxy.active = false
       }
       return result
@@ -886,7 +912,7 @@ export class ClashViewModel {
       } catch (error) {
         Logger.error('ClashViewModel', `ClashViewModel.ChangeCore restart过程中VPN进程终止失败: ${String((error as Error)?.message || String(error))}`)
       }
-      await this.waitPreviousCoreExit(1500)
+      await this.waitPreviousCoreExit(2500)
     }
     try {
       await vpnExtension.startVpnExtensionAbility(vpnWant)
@@ -896,10 +922,11 @@ export class ClashViewModel {
       return false
     }
     // 用实际就绪信号替代固定 600ms 睡眠：vpn_ipc.lock 写入本次 requestId 且 IPC 可连即返回。
+    // meow-rs initClash 在部分设备上可能超过 3s，过早判定失败会让看门狗再次 stop/start，把刚拉起的进程杀掉。
     let result = false
-    const deadline = Date.now() + 3000
+    const deadline = Date.now() + 8000
     while (Date.now() < deadline) {
-      if (await this.checkVpnVpnAbility(requestId) && await this.socketProxy.isSocketReady()) {
+      if (await this.checkVpnVpnAbility(requestId) && await this.socketProxy.isCoreAlive()) {
         result = true
         break
       }
@@ -917,7 +944,7 @@ export class ClashViewModel {
     for (let i = 0; i < 50 && this.changeCoreInFlight; i++) {
       await sleep(100)
     }
-    if (await this.checkVpnVpnAbility(this.vpnRequestId) && await this.socketProxy.isSocketReady()) {
+    if (await this.checkVpnVpnAbility(this.vpnRequestId) && await this.socketProxy.isCoreAlive()) {
       Logger.info('ClashViewModel', `[ClashLoad] ensureCoreRunning 复用已就绪核心进程 requestId=${this.vpnRequestId}`)
       return true
     }
@@ -978,7 +1005,7 @@ export class ClashViewModel {
   }
 
   async ReStartVpn(force: boolean = false){
-    if (!this.vpnStarted) {
+    if (!this.vpnStarted && !this.vpnDesired) {
       return
     }
     // 避免与用户手动启停或 ChangeCore 重叠；restoreCoreAfterRestart 在 ChangeCore 结束后才进入，不会误拦恢复路径
@@ -1023,6 +1050,7 @@ export class ClashViewModel {
         EventHub.sendEvent(EventKey.StopedClash)
       } else {
         this.vpnStarted = true
+        this.vpnDesired = true
         cardManager.pushCartProxyMode(true)
         let runTime: number = 0
         try {
@@ -1032,15 +1060,18 @@ export class ClashViewModel {
         }
         this.startProxyTimer(Number.isFinite(runTime) ? runTime : 0)
         EventHub.sendEvent(EventKey.StartedClash)
+        this.socketProxy.markCoreRecovered()
       }
-      this.socketProxy.clearIpcRefusedCooldown()
-      this.socketProxy.active = true
     } finally {
       this.restartVpnInFlight = false
       this.endVpnSwitch()
     }
   }
   vpnStarted = false
+  /** 用户是否希望隧道保持开启。进程被杀后 vpnStarted 可能被对账清掉，恢复时仍按该意图拉起 TUN */
+  vpnDesired = false
+  /** 看门狗连续探测失败次数；核心重新可连后清零 */
+  private coreProbeMisses: number = 0
 
   /** 等待 Go IPC 套接字可连接，避免 sock 文件残留时误判就绪 */
   private async waitForCoreSocket(retries: number = 10, intervalMs: number = 300): Promise<boolean> {
@@ -1097,7 +1128,14 @@ export class ClashViewModel {
 
   /** 核心进程重建后：先补配置；若用户本来开着 VPN，再恢复隧道 */
   async restoreCoreAfterRestart(caller: string): Promise<void> {
-    if (this.vpnStarted) {
+    // 进程被杀后 3s 对账可能已把 vpnStarted 刷成 false，但用户开启意图仍在 vpnDesired
+    if (shouldRestoreTun(this.vpnDesired, this.vpnStarted)) {
+      // 误判恢复时进程其实还活着，TUN 也可能仍在跑，避免无谓 stop/start
+      if (await this.queryActualRunning()) {
+        this.vpnStarted = true
+        this.vpnDesired = true
+        return
+      }
       await this.ReStartVpn(true)
       return
     }
@@ -1105,6 +1143,34 @@ export class ClashViewModel {
     if (!loaded) {
       Logger.error('ClashViewModel', `restoreCoreAfterRestart ${caller}: 核心配置未加载`)
     }
+  }
+
+  /**
+   * 看门狗连续探测失败达到阈值后才确认死亡。
+   * 返回 true 表示可以记离线并重建；单次失败只累加计数。
+   */
+  confirmCoreDeathAfterProbe(coreAlive: boolean): boolean {
+    if (coreAlive) {
+      this.coreProbeMisses = 0
+      return false
+    }
+    this.coreProbeMisses++
+    if (!shouldConfirmCoreDeath(this.coreProbeMisses)) {
+      Logger.warn('ClashViewModel', `core probe miss ${this.coreProbeMisses}, wait before rebuild`)
+      return false
+    }
+    return true
+  }
+
+  private async waitForCoreAlive(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (await this.socketProxy.isCoreAlive()) {
+        return true
+      }
+      await sleep(100)
+    }
+    return await this.socketProxy.isCoreAlive()
   }
 
   private startVpnInFlight: Promise<boolean> | undefined = undefined
@@ -1142,7 +1208,9 @@ export class ClashViewModel {
     if (this.syncStateInFlight) {
       return await this.syncStateInFlight
     }
-    if (this.startVpnInFlight || this.stopVpnInFlight || !this.socketProxy.context) {
+    if (this.startVpnInFlight || this.stopVpnInFlight || this.changeCoreInFlight ||
+      this.recoverVpnInFlight || this.restartVpnInFlight || this.socketProxy.isInCoreRestartGrace() ||
+      !this.socketProxy.context) {
       return this.vpnStarted
     }
     const task = this.doSyncProxyState(caller)
@@ -1157,13 +1225,32 @@ export class ClashViewModel {
   }
 
   private async doSyncProxyState(caller: string): Promise<boolean> {
-    const running = await this.queryActualRunning()
+    let querySucceeded = false
+    let running = this.vpnStarted
+    try {
+      running = await this.socketProxy.queryVpnRunning()
+      querySucceeded = true
+    } catch (e) {
+      const msg = (e as Error)?.message ?? String(e)
+      if (msg.includes('VPN服务未启动') || msg.toLowerCase().includes('connection refused')) {
+        running = false
+      } else {
+        Logger.warn('ClashViewModel', `doSyncProxyState uncertain err=${msg}, keep local vpnStarted=${this.vpnStarted}`)
+        return this.vpnStarted
+      }
+    }
     // 查询期间可能已发起新的启停，进行二次确认避免覆盖操作中的状态
     if (this.startVpnInFlight || this.stopVpnInFlight) {
       return this.vpnStarted
     }
     const prev = this.vpnStarted
     this.vpnStarted = running
+    if (running) {
+      this.vpnDesired = true
+    } else if (shouldClearVpnDesired(querySucceeded, running)) {
+      // 仅在控制通道确认隧道已关闭时清意图；进程死亡或查询失败时保留，供恢复后拉起 TUN
+      this.vpnDesired = false
+    }
     if (prev !== running || running !== cardManager.getProxyEnabled()) {
       cardManager.pushCartProxyMode(running)
     }
@@ -1219,6 +1306,7 @@ export class ClashViewModel {
     // 幂等保护：隧道已在真实运行时直接同步卡片与 UI 返回成功，不销毁重建 TUN
     if (this.vpnStarted && await this.queryActualRunning()) {
       this.vpnStarted = true
+      this.vpnDesired = true
       cardManager.pushCartProxyMode(true)
       EventHub.sendEvent(EventKey.StartedClash)
       return true
@@ -1260,6 +1348,9 @@ export class ClashViewModel {
     }
 
     this.vpnStarted = result === true
+    if (this.vpnStarted) {
+      this.vpnDesired = true
+    }
     if (!this.vpnStarted) {
       Logger.error('ClashViewModel', 'StartVpn: 隧道启动未获核心确认，回滚开关与卡片状态')
       this.proxyStartedTimer.reset()
@@ -1364,6 +1455,7 @@ export class ClashViewModel {
   private async doStopVpn(): Promise<boolean>{
     // 先撤回本地开启意图，防止停止过程中 IPC 异常触发自愈重启
     this.vpnStarted = false
+    this.vpnDesired = false
     // 若卡片/其他入口的启动仍在途，先等其落定（最长 12s 兜底）再下发 stopClash，防止 TUN 在停止后才拉起残留
     if (this.startVpnInFlight) {
       await Promise.race([
