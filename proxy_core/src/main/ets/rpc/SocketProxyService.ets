@@ -37,9 +37,13 @@ export class SocketProxyService implements IClashManager {
   private networkMonitor: NetworkChangeMonitor = new NetworkChangeMonitor(800)
   /** 切网宽限期截止时间戳：期间不把 active 打成 false，避免看门狗误重启 */
   private networkChangeGraceUntil: number = 0
+  /** 核心重启/恢复宽限期：刚拉起的进程套接字尚未稳定，期间失败不判死、不二次重建 */
+  private coreRestartGraceUntil: number = 0
   private consecutiveConnectFailures: number = 0
   /** 本轮拒绝风暴已通知过恢复回调，成功连接或恢复结束后再允许下一次 */
   private ipcRecoverNotified: boolean = false
+  /** 同一次核心死亡只记一条离线，避免看门狗与 IPC 自愈各记一次 */
+  private offlineRecordedForCurrentDeath: boolean = false
   /**
    * Go IPC socket 连接被拒(Connection refused)时的全局回调,
    * 由 ClashViewModel 注册为自动重建 VPN 进程。任意 RPC(含测速)失败都会触发,
@@ -88,10 +92,60 @@ export class SocketProxyService implements IClashManager {
     return Date.now() < this.networkChangeGraceUntil
   }
 
+  isInCoreRestartGrace(): boolean {
+    return Date.now() < this.coreRestartGraceUntil
+  }
+
+  /** 切网或核心重启期间，瞬时 IPC 失败不触发看门狗/自愈重建 */
+  isInIpcGrace(): boolean {
+    return this.isInNetworkChangeGrace() || this.isInCoreRestartGrace()
+  }
+
+  /**
+   * 开始 stop/start 核心进程：清掉上一轮死亡留下的失败计数和僵死查询连接，
+   * 并进入宽限期，避免恢复过程中的 Connection refused 再次触发重建。
+   */
+  beginCoreRestart(graceMs: number = 12000): void {
+    this.coreRestartGraceUntil = Date.now() + graceMs
+    this.consecutiveConnectFailures = 0
+    this.active = true
+    this.ipcRecoverNotified = false
+    resetIpcRefusedCooldown()
+    this.resetQuerySocket()
+    Logger.info('SocketProxy', `SocketProxyService beginCoreRestart graceMs=${graceMs}`)
+  }
+
+  /** 核心已重新可连：允许记录下一次真实死亡，并再留一段恢复宽限 */
+  markCoreRecovered(graceMs: number = 5000): void {
+    this.coreRestartGraceUntil = Date.now() + graceMs
+    this.consecutiveConnectFailures = 0
+    this.active = true
+    this.offlineRecordedForCurrentDeath = false
+    this.clearIpcRefusedCooldown()
+    this.resetQuerySocket()
+    Logger.info('SocketProxy', `SocketProxyService markCoreRecovered graceMs=${graceMs}`)
+  }
+
+  /** 探测发现核心仍可连：撤销误判，不记离线、不重建进程 */
+  acknowledgeCoreAlive(): void {
+    this.consecutiveConnectFailures = 0
+    this.active = true
+    this.ipcRecoverNotified = false
+    resetIpcRefusedCooldown()
+  }
+
+  endCoreRestartGrace(): void {
+    this.coreRestartGraceUntil = 0
+  }
+
   /** 记录一次核心离线恢复，只保留最近 10 分钟 / 最多 20 条，避免长运行无界增长 */
   recordOffline(): number {
     const now = Date.now()
     this.offlineTime = this.offlineTime.filter((t: number) => now - t < 10 * 60 * 1000)
+    if (this.offlineRecordedForCurrentDeath) {
+      return this.offlineTime.length
+    }
+    this.offlineRecordedForCurrentDeath = true
     this.offlineTime.push(now)
     if (this.offlineTime.length > 20) {
       this.offlineTime = this.offlineTime.slice(-20)
@@ -107,8 +161,8 @@ export class SocketProxyService implements IClashManager {
 
   /** 检测 connection refused 类错误并触发全局自愈回调（连续失败达到阈值才通知） */
   private notifyConnectionRefused(e: Error): void {
-    if (this.isInNetworkChangeGrace()) {
-      Logger.warn('SocketProxy', 'SocketProxyService skip connection-refused recovery during network change grace')
+    if (this.isInIpcGrace()) {
+      Logger.warn('SocketProxy', 'SocketProxyService skip connection-refused recovery during IPC grace')
       return
     }
     const msg = e?.message ?? String(e)
@@ -429,7 +483,7 @@ export class SocketProxyService implements IClashManager {
       client = await this.ensureQuerySocket(socketPath)
     } catch (e) {
       this.consecutiveConnectFailures++
-      if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+      if (!this.isInIpcGrace() && this.consecutiveConnectFailures >= 3) {
         this.active = false
       }
       this.notifyConnectionRefused(e as Error)
@@ -690,7 +744,7 @@ export class SocketProxyService implements IClashManager {
       }).catch((e:Error)=>{
         this.consecutiveConnectFailures++
         // 切网宽限期内或偶发失败不立刻判死，避免看门狗叠加 TUN 启停竞态
-        if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+        if (!this.isInIpcGrace() && this.consecutiveConnectFailures >= 3) {
           this.active = false
         }
         this.notifyConnectionRefused(e)
@@ -751,7 +805,7 @@ export class SocketProxyService implements IClashManager {
       }).catch((e: Error)=>{
         Logger.warn('SocketProxy', "socketProxy error", e.message)
         this.consecutiveConnectFailures++
-        if (!this.isInNetworkChangeGrace() && this.consecutiveConnectFailures >= 3) {
+        if (!this.isInIpcGrace() && this.consecutiveConnectFailures >= 3) {
           this.active = false
         }
         this.notifyConnectionRefused(e)
