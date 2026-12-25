@@ -14,6 +14,7 @@ import { ParseProxyGroup, VpnOptions } from './VpnIpcShared';
 import { Address, isIpv4, isIpv6, VpnConfig } from './CommonVpnService';
 import { connection } from '@kit.NetworkKit';
 import { NetworkChangeMonitor } from './NetworkChangeMonitor';
+import { isCoreFullyAlive } from './CoreRecoveryPolicy';
 
 interface Snapshot{
   connections: ConnectionInfo[]
@@ -267,7 +268,23 @@ export class SocketProxyService implements IClashManager {
    * @returns true=可连接; 文件不存在/连接失败均返回 false
    */
   async isSocketReady(): Promise<boolean> {
-    const socketPath = this.context?.filesDir + '/clash_go.sock';
+    return await this.probeLocalSocket('/clash_go.sock')
+  }
+
+  /** ClashBox.sock 可连才说明启停/对账控制通道已起来。 */
+  async isControlSocketReady(): Promise<boolean> {
+    return await this.probeLocalSocket('/ClashBox.sock')
+  }
+
+  /** 内核 IPC 与控制通道都可连，才允许跳过重建或判定恢复成功。 */
+  async isCoreAlive(): Promise<boolean> {
+    const goReady = await this.isSocketReady()
+    const boxReady = await this.isControlSocketReady()
+    return isCoreFullyAlive(goReady, boxReady)
+  }
+
+  private async probeLocalSocket(suffix: string): Promise<boolean> {
+    const socketPath = this.context?.filesDir + suffix;
     if (!socketPath) return false;
     try {
       if (!await fileIo.access(socketPath)) return false;

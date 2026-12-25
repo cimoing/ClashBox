@@ -29,6 +29,7 @@ export default class ClashVpnAbility extends VpnExtensionAbility {
     if (stillOwner) {
       try {
         cardManager.init(this.context)
+        cardManager.markExtensionStoppedCleanly()
         cardManager.pushCartProxyMode(false)
       } catch (e) {
         Logger.error('ClashBox', `同步卡片关闭状态失败 ${(e as Error)?.message ?? String(e)}`);

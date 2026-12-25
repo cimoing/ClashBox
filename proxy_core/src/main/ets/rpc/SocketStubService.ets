@@ -7,6 +7,7 @@ import { startIpc } from './NativeCore';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { writeFile } from '../fileUtils';
+import { isRuntimeOwner } from './CoreRecoveryPolicy';
 
 
 export class SocketStubService {
@@ -21,8 +22,8 @@ export class SocketStubService {
 
   async startService(requestId: number){
     this.requestId = requestId
-    // 先写入本实例锁，旧进程延迟 onDestroy 看到新 requestId 后不得再删 socket/锁
-    this.lockVpn(requestId)
+    // 先占 owner，旧进程延迟 onDestroy 看到新 requestId 后不得再删 socket/锁
+    this.writeOwner(requestId)
     try {
       // 必须在创建 IPC 前完成 native/runtime 初始化，否则 worker 配置可能在 runtime 创建后才传入。
       await this.vpnService.init()
@@ -49,6 +50,9 @@ export class SocketStubService {
             this.clientPool.delete(client.clientId);
           });
       })
+      // startIpc 在后台线程 bind；等 clash_go.sock 出现后再写就绪锁，避免 UI 过早判定核心可用
+      await this.waitForPath(goPath, 3000)
+      this.lockVpn(requestId)
     } catch (e) {
       Logger.error('SocketStub', "socket failure", e.message)
       // 启动失败也清理残留文件, 避免下一次 startService 同样被旧文件阻塞
@@ -56,6 +60,7 @@ export class SocketStubService {
         await this.removeIfExists(this.vpnService.context.filesDir + '/ClashBox.sock')
         await this.removeIfExists(this.vpnService.context.filesDir + '/clash_go.sock')
         await this.removeIfExists(this.vpnService.context.filesDir + '/vpn_ipc.lock')
+        await this.removeIfExists(this.vpnService.context.filesDir + '/vpn_ipc.owner')
       }
     }
   }
@@ -64,18 +69,32 @@ export class SocketStubService {
     let encoder = new util.TextEncoder()
     writeFile(lockPath, encoder.encodeInto(local + ""))
   }
+  private writeOwner(local: number) {
+    let ownerPath = this.vpnService.context.filesDir + '/vpn_ipc.owner';
+    let encoder = new util.TextEncoder()
+    writeFile(ownerPath, encoder.encodeInto(local + ""))
+  }
+  private async waitForPath(path: string, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      try {
+        if (await fileIo.access(path)) {
+          return
+        }
+      } catch (_) {}
+      await sleepTime(50)
+    }
+    Logger.warn('SocketStub', `SocketStubService 等待文件超时: ${path}`)
+  }
 
   /**
-   * 锁文件仍是本实例 requestId，或锁已不存在时，才认为自己拥有 socket/锁。
+   * owner 仍是本实例 requestId，或 owner/lock 都不存在时，才认为自己拥有运行时文件。
    * 新进程已写入新 requestId 后，旧实例的延迟 onDestroy 不得再删文件。
    */
   isCurrentOwner(): boolean {
-    const lockPath = this.vpnService.context.filesDir + '/vpn_ipc.lock'
-    const lockId = this.readLockIdSync(lockPath)
-    if (lockId.length > 0 && lockId !== String(this.requestId)) {
-      return false
-    }
-    return true
+    const ownerId = this.readIdSync(this.vpnService.context.filesDir + '/vpn_ipc.owner')
+    const lockId = this.readIdSync(this.vpnService.context.filesDir + '/vpn_ipc.lock')
+    return isRuntimeOwner(ownerId, lockId, String(this.requestId))
   }
   startVpn(){
     this.vpnService.startVpn()
@@ -108,16 +127,24 @@ export class SocketStubService {
       Logger.warn('SocketStub', `SocketStubService 清理残留文件失败: ${path} ${(e as Error).message}`)
     }
   }
-  private readLockIdSync(path: string): string {
+  private readIdSync(path: string): string {
     try {
       if (!fileIo.accessSync(path, fileIo.AccessModeType.EXIST)) {
         return ''
       }
       return fileIo.readTextSync(path).trim()
     } catch (e) {
-      Logger.warn('SocketStub', `SocketStubService 读取锁文件失败: ${path} ${(e as Error).message}`)
+      Logger.warn('SocketStub', `SocketStubService 读取归属文件失败: ${path} ${(e as Error).message}`)
       return ''
     }
+  }
+  private removeOwnedFileSync(path: string): boolean {
+    if (!this.isCurrentOwner()) {
+      Logger.warn('SocketStub', `SocketStubService destroy abort file cleanup, owner switched path=${path}`)
+      return false
+    }
+    this.removeIfExistsSync(path)
+    return this.isCurrentOwner()
   }
   async destroy(){
     try {
@@ -146,18 +173,18 @@ export class SocketStubService {
       }
       // 删除前再确认一次归属：stopVpn 期间新进程可能已经接管并重建了 socket/锁
       if (!this.isCurrentOwner()) {
-        Logger.warn('SocketStub', `SocketStubService destroy skip file cleanup, lock owned by newer core requestId=${this.requestId}`)
+        Logger.warn('SocketStub', `SocketStubService destroy skip file cleanup, owner belongs to newer core requestId=${this.requestId}`)
         return
       }
       const socketPath = this.vpnService.context.filesDir + '/ClashBox.sock'
       const goPath = this.vpnService.context.filesDir + '/clash_go.sock'
       const lockPath = this.vpnService.context.filesDir + '/vpn_ipc.lock'
-      for (let path of [socketPath, goPath, lockPath]) {
-        if (!this.isCurrentOwner()) {
-          Logger.warn('SocketStub', `SocketStubService destroy abort file cleanup, lock switched path=${path}`)
+      const ownerPath = this.vpnService.context.filesDir + '/vpn_ipc.owner'
+      // 先删 socket/锁，最后删 owner；每删一个文件都重读归属，缩小与新进程交叉的窗口
+      for (let path of [socketPath, goPath, lockPath, ownerPath]) {
+        if (!this.removeOwnedFileSync(path)) {
           return
         }
-        this.removeIfExistsSync(path)
       }
     } catch (e) {
       Logger.error('SocketStub', `SocketStubService destroy failed: ${(e as Error).message}`)

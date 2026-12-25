@@ -1,4 +1,10 @@
 import { describe, beforeAll, beforeEach, afterEach, afterAll, it, expect } from '@ohos/hypium';
+import {
+  isCoreFullyAlive,
+  isRuntimeOwner,
+  shouldClearVpnDesired,
+  shouldRestoreTun,
+} from '../main/ets/rpc/CoreRecoveryPolicy';
 
 export default function localUnitTest() {
   describe('localUnitTest', () => {
@@ -28,6 +34,15 @@ export default function localUnitTest() {
       // Defines a variety of assertion methods, which are used to declare expected boolean conditions.
       expect(a).assertContain(b);
       expect(a).assertEqual(a);
+    });
+    it('coreRecoveryOwnerAndIntent', 0, () => {
+      // 与 CoreRecoveryPolicy 保持同一组决策，设备侧 hypium 可直接跑
+      expect(shouldClearVpnDesired(false, false)).assertFalse()
+      expect(shouldClearVpnDesired(true, false)).assertTrue()
+      expect(shouldRestoreTun(true, false, false)).assertTrue()
+      expect(shouldRestoreTun(true, true, true)).assertFalse()
+      expect(isRuntimeOwner('9', '1', '1')).assertFalse()
+      expect(isCoreFullyAlive(true, false)).assertFalse()
     });
   });
 }
