@@ -3,6 +3,7 @@ import {
   isCoreFullyAlive,
   isRuntimeOwner,
   shouldClearVpnDesired,
+  shouldConfirmCoreDeath,
   shouldRestoreTun,
 } from '../main/ets/rpc/CoreRecoveryPolicy';
 
@@ -39,10 +40,12 @@ export default function localUnitTest() {
       // 与 CoreRecoveryPolicy 保持同一组决策，设备侧 hypium 可直接跑
       expect(shouldClearVpnDesired(false, false)).assertFalse()
       expect(shouldClearVpnDesired(true, false)).assertTrue()
-      expect(shouldRestoreTun(true, false, false)).assertTrue()
-      expect(shouldRestoreTun(true, true, true)).assertFalse()
+      expect(shouldRestoreTun(true, false)).assertTrue()
+      expect(shouldRestoreTun(false, false)).assertFalse()
       expect(isRuntimeOwner('9', '1', '1')).assertFalse()
       expect(isCoreFullyAlive(true, false)).assertFalse()
+      expect(shouldConfirmCoreDeath(1)).assertFalse()
+      expect(shouldConfirmCoreDeath(3)).assertTrue()
     });
   });
 }

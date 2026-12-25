@@ -21,15 +21,21 @@ export function shouldClearVpnDesired(querySucceeded: boolean, tunnelRunning: bo
   return querySucceeded && !tunnelRunning
 }
 
-/** 扩展 onDestroy 正常退出视为用户/系统关闭 VPN，恢复核心后不再自动拉起 TUN。 */
-export function shouldRestoreTun(vpnDesired: boolean, vpnStarted: boolean, cleanStop: boolean): boolean {
-  if (cleanStop) {
-    return false
-  }
+/**
+ * 核心重建后是否拉起 TUN。
+ * 系统回收和恢复路径里的 stop 都会走到扩展 onDestroy，不能据此当成用户关闭。
+ * 用户在应用内关闭会清掉 vpnDesired；扩展仍存活且查询确认隧道关闭时也会清意图。
+ */
+export function shouldRestoreTun(vpnDesired: boolean, vpnStarted: boolean): boolean {
   return vpnDesired || vpnStarted
 }
 
 /** 控制通道与内核 IPC 都可连，才认为核心真正可服务启停与对账。 */
 export function isCoreFullyAlive(goReady: boolean, boxReady: boolean): boolean {
   return goReady && boxReady
+}
+
+/** 连续探测失败达到阈值，才确认核心死亡并允许记离线、重建进程。 */
+export function shouldConfirmCoreDeath(consecutiveProbeFailures: number, threshold: number = 3): boolean {
+  return consecutiveProbeFailures >= threshold
 }

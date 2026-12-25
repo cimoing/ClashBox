@@ -51,7 +51,9 @@ export class SocketStubService {
           });
       })
       // startIpc 在后台线程 bind；等 clash_go.sock 出现后再写就绪锁，避免 UI 过早判定核心可用
-      await this.waitForPath(goPath, 3000)
+      if (!await this.waitForPath(goPath, 3000)) {
+        throw new Error('clash_go.sock 未就绪，拒绝写入 vpn_ipc.lock')
+      }
       this.lockVpn(requestId)
     } catch (e) {
       Logger.error('SocketStub', "socket failure", e.message)
@@ -74,17 +76,18 @@ export class SocketStubService {
     let encoder = new util.TextEncoder()
     writeFile(ownerPath, encoder.encodeInto(local + ""))
   }
-  private async waitForPath(path: string, timeoutMs: number): Promise<void> {
+  private async waitForPath(path: string, timeoutMs: number): Promise<boolean> {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
       try {
         if (await fileIo.access(path)) {
-          return
+          return true
         }
       } catch (_) {}
       await sleepTime(50)
     }
     Logger.warn('SocketStub', `SocketStubService 等待文件超时: ${path}`)
+    return false
   }
 
   /**

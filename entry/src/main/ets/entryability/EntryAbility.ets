@@ -543,18 +543,19 @@ export default class EntryAbility extends UIAbility {
           this.isChangeCore = false
         }
         const coreAlive = await ClashViewModel.socketProxy.isCoreAlive()
-        // 宽限期内若核心仍可连，忽略瞬时失败；核心已死则立刻恢复，避免真实二次死亡被拖住
-        if (ClashViewModel.socketProxy.isInCoreRestartGrace() && coreAlive) {
-          return
-        }
-        if (ClashViewModel.socketProxy.isInCoreRestartGrace() && !coreAlive) {
-          ClashViewModel.socketProxy.endCoreRestartGrace()
-        }
         if (coreAlive) {
+          ClashViewModel.confirmCoreDeathAfterProbe(true)
           if (!ClashViewModel.socketProxy.active) {
             ClashViewModel.socketProxy.acknowledgeCoreAlive()
           }
           return
+        }
+        // 宽限期内单次失败继续等；连续失败达到阈值才结束宽限并恢复
+        if (!ClashViewModel.confirmCoreDeathAfterProbe(false)) {
+          return
+        }
+        if (ClashViewModel.socketProxy.isInCoreRestartGrace()) {
+          ClashViewModel.socketProxy.endCoreRestartGrace()
         }
         ClashViewModel.socketProxy.active = true;
         const offlineCount = ClashViewModel.socketProxy.recordOffline();
@@ -564,6 +565,7 @@ export default class EntryAbility extends UIAbility {
         const recoverCore = normalizeClashCore(AppStorage.get<AppConfig>("appConfig")?.clashCore)
         let result = await ClashViewModel.ChangeCore(recoverCore, true, true);
         if (result) {
+          ClashViewModel.confirmCoreDeathAfterProbe(true)
           // 新进程 currentConfig 为空：无论 VPN 是否开启都要重新加载配置
           await ClashViewModel.restoreCoreAfterRestart('核心恢复');
         }

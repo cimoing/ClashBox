@@ -31,7 +31,6 @@ class CardManager {
   private appConfigKey: string = 'appConfig'
   private clashConfigKey: string = 'clashConfig'
   private proxyEnabledKey: string = 'proxyEnabled'
-  private extensionCleanStopKey: string = 'extensionCleanStop'
   private loadingTimer: number | undefined = undefined
   private loadingActive: boolean = false
   /** 卡片 loading 应用侧最长 20s 自动复位，防止冷启动/RPC 超时导致永久转圈 */
@@ -114,27 +113,6 @@ class CardManager {
   /** @description 获取最近一次已确认的代理状态，供卡片生命周期和异常回滚使用 */
   getProxyEnabled(): boolean {
     return this.safeGet<boolean>(this.proxyEnabledKey, false)
-  }
-
-  /** VPN 扩展正常 onDestroy 时记下，供 UI 进程区分系统关闭与强杀。 */
-  markExtensionStoppedCleanly(): void {
-    this.safePut(this.extensionCleanStopKey, true)
-    this.safeFlush()
-  }
-
-  /** 读取并清除正常退出标记；强杀不会写下该标记。 */
-  consumeExtensionStoppedCleanly(): boolean {
-    const stopped = this.safeGet<boolean>(this.extensionCleanStopKey, false)
-    if (stopped) {
-      this.safePut(this.extensionCleanStopKey, false)
-      this.safeFlush()
-    }
-    return stopped
-  }
-
-  clearExtensionStoppedCleanly(): void {
-    this.safePut(this.extensionCleanStopKey, false)
-    this.safeFlush()
   }
 
   private clearLoadingTimer(): void {
